@@ -1464,6 +1464,16 @@ export function ChatPage() {
 
   useEffect(() => {
     setIsChatThreadOpen(mobileShowThread);
+    if (mobileShowThread) {
+      requestAnimationFrame(() => {
+        const el = messageScrollRef.current;
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        } else {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+        }
+      });
+    }
   }, [mobileShowThread, setIsChatThreadOpen]);
 
   useEffect(() => {
@@ -1477,21 +1487,47 @@ export function ChatPage() {
   }, [setIsChatThreadOpen]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.visualViewport) return;
+    if (typeof window === 'undefined') return;
     const vv = window.visualViewport;
+    const vk = (navigator as Navigator & {
+      virtualKeyboard?: {
+        boundingRect?: DOMRect;
+        addEventListener?: (type: string, fn: () => void) => void;
+        removeEventListener?: (type: string, fn: () => void) => void;
+      };
+    }).virtualKeyboard;
+
     const updateKeyboardInset = () => {
       if (window.innerWidth >= 1024) {
         setKeyboardOffsetPx(0);
         return;
       }
-      const diff = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      setKeyboardOffsetPx(diff > 60 ? diff : 0);
+      const vvDiff = vv
+        ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))
+        : 0;
+      const vkHeight = vk?.boundingRect ? Math.round(vk.boundingRect.height) : 0;
+      const rawInset = Math.max(vvDiff, vkHeight);
+      const nextOffset = rawInset > 60 ? rawInset : 0;
+      setKeyboardOffsetPx(nextOffset);
+
+      if (nextOffset > 0 && isNearBottomRef.current) {
+        requestAnimationFrame(() => {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+        });
+      }
     };
-    vv.addEventListener('resize', updateKeyboardInset);
-    vv.addEventListener('scroll', updateKeyboardInset);
+
+    updateKeyboardInset();
+    vv?.addEventListener('resize', updateKeyboardInset);
+    vv?.addEventListener('scroll', updateKeyboardInset);
+    vk?.addEventListener?.('geometrychange', updateKeyboardInset);
+    window.addEventListener('resize', updateKeyboardInset);
+
     return () => {
-      vv.removeEventListener('resize', updateKeyboardInset);
-      vv.removeEventListener('scroll', updateKeyboardInset);
+      vv?.removeEventListener('resize', updateKeyboardInset);
+      vv?.removeEventListener('scroll', updateKeyboardInset);
+      vk?.removeEventListener?.('geometrychange', updateKeyboardInset);
+      window.removeEventListener('resize', updateKeyboardInset);
     };
   }, []);
 
@@ -2069,9 +2105,17 @@ export function ChatPage() {
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      void handleSend();
+    let enterToSend = true;
+    try {
+      enterToSend = localStorage.getItem('tami_enter_to_send') !== 'false';
+    } catch {
+      enterToSend = true;
+    }
+    if (e.key === 'Enter') {
+      if ((enterToSend && !e.shiftKey) || (!enterToSend && (e.ctrlKey || e.metaKey))) {
+        e.preventDefault();
+        void handleSend();
+      }
     }
   };
 
@@ -3057,7 +3101,7 @@ export function ChatPage() {
                 <div
                   ref={messageScrollRef}
                   onScroll={handleMessageListScroll}
-                  className="relative z-10 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5 py-4 space-y-0.5"
+                  className="relative z-10 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5 pt-4 pb-5 scroll-pb-4 space-y-0.5"
                 >
                   {activeConversation.messages.map((msg, msgIndex) => {
                     const prevMsg = msgIndex > 0 ? activeConversation.messages[msgIndex - 1] : null;
@@ -3725,7 +3769,7 @@ export function ChatPage() {
               {/* Composer Area - Pinned flush to bottom edge on 100dvh, safe-area & mobile keyboard aware */}
               <div
                 style={keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx + 8}px` } : undefined}
-                className="shrink-0 relative z-20 px-2.5 sm:px-4 pb-[max(12px,env(safe-area-inset-bottom,0px))] sm:pb-3.5 pt-2 space-y-2 bg-white/80 dark:bg-[#161922]/88 backdrop-blur-xl border-t border-black/[0.05] dark:border-white/[0.07]"
+                className="shrink-0 relative z-30 px-2.5 sm:px-4 pb-[max(12px,env(safe-area-inset-bottom,0px))] sm:pb-3.5 pt-2.5 space-y-2 bg-white/88 dark:bg-[#161922]/94 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.08]"
               >
                 {/* Emoji & Custom SVG Sticker Popover */}
                 {pickerOpen && (
@@ -4133,7 +4177,7 @@ export function ChatPage() {
                     )}
                   </div>
                 ) : (
-                  <form onSubmit={handleSend} className="flex items-end gap-2 sm:gap-2.5">
+                  <form onSubmit={handleSend} className="flex items-end gap-1.5 sm:gap-2.5">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -4283,7 +4327,7 @@ export function ChatPage() {
                         }}
                         aria-label="Đính kèm tệp, ảnh hoặc video"
                         title="Đính kèm tệp, ảnh, AI..."
-                        className={`w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center border backdrop-blur-md shadow-sm transition-all duration-150 active:scale-95 ${
+                        className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center border backdrop-blur-md shadow-sm transition-all duration-150 active:scale-95 ${
                           attachMenuOpen
                             ? 'tami-gradient text-white border-white/25'
                             : 'bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] border-black/[0.06] dark:border-white/[0.10]'
@@ -4299,7 +4343,7 @@ export function ChatPage() {
                       onClick={() => imageFileInputRef.current?.click()}
                       aria-label="Chọn ảnh hoặc video"
                       title="Chọn ảnh hoặc video"
-                      className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] active:scale-95 text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] border border-black/[0.06] dark:border-white/[0.10] backdrop-blur-md shadow-sm transition-all duration-150"
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] active:scale-95 text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] border border-black/[0.06] dark:border-white/[0.10] backdrop-blur-md shadow-sm transition-all duration-150"
                     >
                       <ImageIcon strokeWidth={TAMI_ICON_STROKE} className="w-[19px] h-[19px]" />
                     </button>
@@ -4321,7 +4365,7 @@ export function ChatPage() {
                         onKeyDown={handleTextareaKeyDown}
                         onPaste={handlePaste}
                         placeholder="Nhập tin nhắn..."
-                        className="w-full min-h-[44px] max-h-[120px] py-2.5 pl-4 pr-11 rounded-[24px] bg-black/[0.04] dark:bg-white/[0.07] hover:bg-black/[0.07] dark:hover:bg-white/[0.10] focus:bg-white dark:focus:bg-[#1E2230] border border-black/[0.08] dark:border-white/[0.12] focus:border-[#A855F7]/65 backdrop-blur-md text-sm text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] resize-none focus:outline-none transition-all duration-150 leading-relaxed shadow-sm"
+                        className="w-full min-h-[44px] max-h-[132px] py-2.5 pl-4 pr-10 rounded-[24px] bg-black/[0.04] dark:bg-white/[0.07] hover:bg-black/[0.07] dark:hover:bg-white/[0.10] focus:bg-white dark:focus:bg-[#1E2230] border border-black/[0.08] dark:border-white/[0.12] focus:border-[#A855F7]/65 backdrop-blur-md text-sm text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] resize-none focus:outline-none transition-all duration-150 leading-relaxed shadow-sm"
                       />
                       <button
                         type="button"
@@ -4331,7 +4375,7 @@ export function ChatPage() {
                         }}
                         aria-label="Emoji và Sticker"
                         title="Emoji & Sticker"
-                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                           pickerOpen
                             ? 'text-[var(--tami-accent-text)] bg-white/15'
                             : 'text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)] hover:bg-black/5 dark:hover:bg-white/10'
@@ -4350,7 +4394,7 @@ export function ChatPage() {
                         }
                         aria-label={dict.chat.sendButton}
                         title={dict.chat.sendButton}
-                        className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center tami-gradient hover:brightness-110 active:scale-95 text-white shadow-[0_6px_18px_-4px_rgba(249,115,22,0.45)] border border-white/20 cursor-pointer transition-all duration-150 disabled:opacity-50"
+                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center tami-gradient hover:brightness-110 active:scale-95 text-white shadow-[0_6px_18px_-4px_rgba(249,115,22,0.45)] border border-white/20 cursor-pointer transition-all duration-150 disabled:opacity-50"
                       >
                         {isSending ? (
                           <span className="w-6 h-6 rounded-full bg-black/25 flex items-center justify-center">
@@ -4380,7 +4424,7 @@ export function ChatPage() {
                         onClick={() => void startVoiceRecording()}
                         aria-label="Ghi âm tin nhắn thoại"
                         title="Ghi âm tin nhắn thoại"
-                        className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] active:scale-95 text-[var(--tami-text-secondary)] hover:text-[#FB923C] border border-black/[0.06] dark:border-white/[0.10] backdrop-blur-md shadow-sm transition-all duration-150"
+                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] active:scale-95 text-[var(--tami-text-secondary)] hover:text-[#FB923C] border border-black/[0.06] dark:border-white/[0.10] backdrop-blur-md shadow-sm transition-all duration-150"
                       >
                         <Mic strokeWidth={TAMI_ICON_STROKE} className="w-[19px] h-[19px]" />
                       </button>

@@ -396,8 +396,18 @@ html:not(.dark) .tami-ambient-orb-2 {
   align-items: center;
 }
 
+@media (max-width: 1023px) {
+  .tami-bottom-bar-wrap.is-hidden-in-thread {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}
+
 @media (min-width: 1024px) {
+  body.has-tami-scrollbar .tami-bottom-bar-wrap.is-chat-desktop,
   .tami-bottom-bar-wrap.is-chat-desktop {
+    left: 0;
     right: auto;
     width: 33.333333%;
   }

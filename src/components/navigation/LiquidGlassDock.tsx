@@ -680,8 +680,9 @@ export function LiquidGlassDock() {
 
   return (
     <div
+      aria-hidden={hideOnMobileThread || undefined}
       className={`tami-bottom-bar-wrap ${route === 'chat' ? 'is-chat-desktop' : ''} ${
-        hideOnMobileThread ? 'hidden lg:block' : ''
+        hideOnMobileThread ? 'is-hidden-in-thread' : ''
       }`}
     >
       {/* Inline Scoped SVG Filters: Gooey Liquid + Optical Displacement Fallback */}
