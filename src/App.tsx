@@ -13,6 +13,7 @@ import { OfflineIndicator } from '@/src/components/ui/OfflineIndicator';
 import { TamiGlobalLoader } from '@/src/components/ui/TamiGlobalLoader';
 import { ErrorBoundary } from '@/src/components/ui/ErrorBoundary';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
+import { detectPlatform } from '@/src/lib/platform/platformDetection';
 import { ChatPage } from '@/src/pages/ChatPage';
 
 const loadCallsPage = () => import('@/src/pages/CallsPage').then((m) => ({ default: m.CallsPage }));
@@ -64,6 +65,24 @@ function TamiRouter() {
     const timer = window.setTimeout(prefetch, 600);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // Update window title on desktop computers when navigating secondary routes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isDesktop = detectPlatform().isDesktop;
+    if (!isDesktop) return;
+    const routeTitles: Record<string, string> = {
+      calls: 'Cuộc gọi · Tami PC',
+      settings: 'Cài đặt · Tami PC',
+      profile: 'Hồ sơ · Tami PC',
+      notifications: 'Thông báo · Tami PC',
+      login: 'Đăng nhập · Tami PC',
+      register: 'Đăng ký · Tami PC',
+    };
+    if (route !== 'chat' && routeTitles[route]) {
+      document.title = routeTitles[route];
+    }
+  }, [route]);
 
   let page: React.ReactNode;
   switch (route) {

@@ -4,6 +4,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db, testConnection } from '@/src/lib/firebase/config';
 import { deleteStorageObjectByPath } from '@/src/lib/firebase/storageService';
 import { deleteCloudinaryMediaAsset } from '@/src/lib/firebase/mediaService';
+import { detectPlatform } from '@/src/lib/platform/platformDetection';
 import {
   signInWithEmail,
   signUpWithEmail,
@@ -330,9 +331,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [focusedCommunityId, setFocusedCommunityId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[]>(initialConversations);
   const [activeMessagesMap, setActiveMessagesMap] = useState<Record<string, ChatMessage[]>>({});
-  const [activeConversationId, setActiveConversationId] = useState<string>(
-    initialConversations[0]?.id ?? ''
-  );
+  const [activeConversationId, setActiveConversationId] = useState<string>(() => {
+    if (typeof window !== 'undefined' && detectPlatform().isDesktop) {
+      return '';
+    }
+    return initialConversations[0]?.id ?? '';
+  });
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [activeCapabilityNotice, setActiveCapabilityNotice] =

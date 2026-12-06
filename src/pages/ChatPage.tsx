@@ -26,6 +26,7 @@ import {
   MessageCircle,
   MessageSquare,
   Mic,
+  Monitor,
   MoreVertical,
   Palette,
   Paperclip,
@@ -80,6 +81,8 @@ import { MyDocumentsModal } from '@/src/components/chat/MyDocumentsModal';
 import { ChatUtilityModal, type UtilityModalType } from '@/src/components/chat/ChatUtilityModal';
 import { FileFormatSvgIcon } from '@/src/components/chat/FileFormatSvgIcon';
 import { HiddenChatPinModal, type HiddenChatPinMode } from '@/src/components/chat/HiddenChatPinModal';
+import { TamiPcWelcomeScreen } from '@/src/components/chat/TamiPcWelcomeScreen';
+import { useIsDesktop } from '@/src/lib/platform/platformDetection';
 import { TamiAudioPlayer } from '@/src/components/chat/TamiAudioPlayer';
 import { TamiVideoPlayer } from '@/src/components/chat/TamiVideoPlayer';
 import { TamiStickerArtwork } from '@/src/components/chat/TamiStickerArt';
@@ -1047,6 +1050,7 @@ export function ChatPage() {
     navigate,
   } = useAppState();
   const { language, dict } = useLanguage();
+  const isDesktop = useIsDesktop();
 
   const [sidebarTab, setSidebarTab] = useState<'chats' | 'calls'>('chats');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1358,10 +1362,10 @@ export function ChatPage() {
     [visibleFilteredConversations, isConversationLocked]
   );
 
-  const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeConversationId) ?? conversations.find((c) => !c.isHidden) ?? null,
-    [conversations, activeConversationId]
-  );
+  const activeConversation = useMemo(() => {
+    if (!activeConversationId) return null;
+    return conversations.find((c) => c.id === activeConversationId) ?? null;
+  }, [conversations, activeConversationId]);
 
   const isActiveLocked = isConversationLocked(activeConversation);
   const isActiveBlocked = isConversationAccessBlocked(activeConversation);
@@ -1377,6 +1381,19 @@ export function ChatPage() {
     if (activePeerUid) return resolveDisplayName(activePeerUid, activeConversation.participantName);
     return activeConversation.participantName;
   }, [activeConversation, activePeerUid, resolveDisplayName]);
+
+  // Dynamic window/tab title for Tami PC on desktop and laptop computers
+  useEffect(() => {
+    if (isDesktop) {
+      if (activeConversation && activeDisplayName) {
+        document.title = `${activeDisplayName} · Tami PC`;
+      } else {
+        document.title = `${dict.tamiPc.welcomeTitle} — Tami PC`;
+      }
+    } else {
+      document.title = 'Tami Chat™';
+    }
+  }, [isDesktop, activeConversation, activeDisplayName, dict.tamiPc.welcomeTitle]);
 
   const isPeerBlocked = Boolean(activePeerUid && isUserBlocked(activePeerUid));
   const isPeerFollower = Boolean(activePeerUid && followingIds.includes(activePeerUid));
@@ -1567,6 +1584,12 @@ export function ChatPage() {
   };
 
   const handleSelectThread = (conv: ChatConversation) => {
+    // On desktop, clicking active thread toggles it back to Tami PC Welcome Screen
+    if (isDesktop && activeConversationId === conv.id) {
+      void clearTypingSignal(conv.id, currentUser.id);
+      setActiveConversationId('');
+      return;
+    }
     if (activeConversation?.id && activeConversation.id !== conv.id) {
       void clearTypingSignal(activeConversation.id, currentUser.id);
     }
@@ -2449,9 +2472,22 @@ export function ChatPage() {
         >
           <div className="p-3.5 border-b border-[var(--tami-divider)] space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h1 className="text-lg font-bold tracking-tight text-[var(--tami-text-primary)]">
-                {dict.chat.title}
-              </h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-lg font-bold tracking-tight text-[var(--tami-text-primary)] truncate">
+                  {dict.chat.title}
+                </h1>
+                {isDesktop && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveConversationId('')}
+                    title={dict.tamiPc.openWelcomeBtn}
+                    className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.06] hover:bg-[#FF6500]/15 border border-black/[0.06] dark:border-white/[0.08] text-[11px] font-bold text-[var(--tami-text-secondary)] hover:text-[#FF6500] transition-colors shrink-0 shadow-sm"
+                  >
+                    <Monitor strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3 text-[#FF6500]" />
+                    <span>Tami PC</span>
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-2.5">
                 {!isAuthenticated && (
                   <button
@@ -3025,6 +3061,17 @@ export function ChatPage() {
                       >
                         <Video strokeWidth={TAMI_ICON_STROKE} className="w-[18px] h-[18px]" />
                       </button>
+                      {isDesktop && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveConversationId('')}
+                          aria-label={dict.tamiPc.backToWelcome}
+                          title={dict.tamiPc.backToWelcome}
+                          className="hidden lg:flex w-10 h-10 rounded-full bg-black/[0.04] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.13] border border-black/[0.06] dark:border-white/[0.09] text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] items-center justify-center transition-all hover:scale-105 active:scale-95"
+                        >
+                          <X strokeWidth={TAMI_ICON_STROKE} className="w-[18px] h-[18px]" />
+                        </button>
+                      )}
                       <div ref={chatMenuRef} className="relative">
                         <button
                           type="button"
@@ -4634,6 +4681,15 @@ export function ChatPage() {
                 </>
               )}
             </>
+          ) : isDesktop ? (
+            <TamiPcWelcomeScreen
+              onSelectFirstChat={() => {
+                const first = regularConversations[0] || conversations[0];
+                if (first) {
+                  handleSelectThread(first);
+                }
+              }}
+            />
           ) : (
             <div className="flex-1 flex items-center justify-center p-6">
               <EmptyState

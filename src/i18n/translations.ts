@@ -373,6 +373,33 @@ const viDict = {
       detail: 'Xác minh chéo và đồng bộ an toàn giữa các thiết bị.',
     },
   },
+  tamiPc: {
+    welcomeTitle: 'Chào mừng đến với Tami PC!',
+    welcomeSubtitle:
+      'Khám phá những tiện ích hỗ trợ làm việc và trò chuyện cùng người thân, bạn bè được tối ưu hoá cho máy tính của bạn.',
+    slide1Title: 'Nhắn tin và gọi điện',
+    slide1Desc: 'Kết nối trò chuyện mọi lúc, mọi nơi',
+    slide1Detail:
+      'Nhắn tin tức thì, gọi thoại và gọi video sắc nét chất lượng cao được tối ưu hoá cho máy tính của bạn.',
+    slide2Title: 'Gửi File nặng?',
+    slide2Desc: 'Đã có Tami PC "xử" hết',
+    slide2Detail:
+      'Hỗ trợ chia sẻ tệp tin, video, hình ảnh và tài liệu dung lượng cực lớn lên đến 10GB mượt mà trên máy tính.',
+    slide3Title: 'Lưu trữ đám mây an toàn',
+    slide3Desc: 'Kho lưu trữ riêng tư, bảo mật đa lớp',
+    slide3Detail:
+      'Quản lý dữ liệu tập trung, bảo vệ riêng tư đa lớp và truy cập kho tệp tin nhanh chóng mọi lúc.',
+    slide4Title: 'Trải nghiệm xuyên suốt',
+    slide4Desc: 'Đồng bộ dữ liệu thời gian thực trên mọi thiết bị',
+    slide4Detail:
+      'Kết nối và giải quyết công việc trên máy tính và điện thoại với dữ liệu luôn được đồng bộ tức thì.',
+    prevSlide: 'Slide trước',
+    nextSlide: 'Slide tiếp theo',
+    selectChatPrompt: 'Chọn một cuộc trò chuyện để bắt đầu',
+    openWelcomeBtn: 'Màn hình chào mừng Tami PC',
+    desktopAppBadge: 'Tami PC Desktop',
+    backToWelcome: 'Đóng cuộc trò chuyện (Về màn hình Tami PC)',
+  },
 };
 
 export type TranslationDict = typeof viDict;
@@ -726,6 +753,33 @@ const enDict: TranslationDict = {
       summary: 'Multi-device key synchronization.',
       detail: 'Secure cross-device verification and sync.',
     },
+  },
+  tamiPc: {
+    welcomeTitle: 'Welcome to Tami PC!',
+    welcomeSubtitle:
+      'Discover powerful utilities for seamless teamwork and instant messaging optimized for your computer.',
+    slide1Title: 'Messaging & Calls',
+    slide1Desc: 'Stay connected anytime, anywhere',
+    slide1Detail:
+      'Instant chat, high-definition voice and video calling optimized for your desktop experience.',
+    slide2Title: 'Sending large files?',
+    slide2Desc: 'Tami PC handles it with ease',
+    slide2Detail:
+      'Seamlessly share large files, documents, videos, and media up to 10GB with high transfer speeds.',
+    slide3Title: 'Secure Cloud Storage',
+    slide3Desc: 'Private storage with multi-layer encryption',
+    slide3Detail:
+      'Centralized cloud management, end-to-end data protection, and instant file access at any time.',
+    slide4Title: 'Seamless Experience',
+    slide4Desc: 'Real-time synchronization across all devices',
+    slide4Detail:
+      'Work and communicate effortlessly across PC and mobile with your data always in sync.',
+    prevSlide: 'Previous slide',
+    nextSlide: 'Next slide',
+    selectChatPrompt: 'Select a conversation to start messaging',
+    openWelcomeBtn: 'Tami PC Welcome Screen',
+    desktopAppBadge: 'Tami PC Desktop',
+    backToWelcome: 'Close conversation (Back to Tami PC Welcome)',
   },
 };
 

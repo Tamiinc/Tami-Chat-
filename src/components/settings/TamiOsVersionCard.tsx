@@ -12,6 +12,7 @@ import {
 import { useLanguage } from '@/src/context/LanguageContext';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
+import { detectPlatform } from '@/src/lib/platform/platformDetection';
 
 type UpdateCheckStatus =
   | 'idle'
@@ -359,7 +360,7 @@ export function TamiOsVersionCard() {
         {/* Top OS Pill */}
         <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-black/35 backdrop-blur-md border border-white/20 text-[11px] font-bold tracking-[0.18em] uppercase text-white shadow-sm">
           <ShieldCheck strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-[#FFB300]" />
-          <span>{dict.tamiOs.badgeLabel}</span>
+          <span>{detectPlatform().isDesktop ? 'TAMI PC · 27.0 DESKTOP' : dict.tamiOs.badgeLabel}</span>
         </span>
 
         {/* Hero Version Number */}
