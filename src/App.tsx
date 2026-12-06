@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ThemeProvider } from '@/src/context/ThemeContext';
 import { LanguageProvider } from '@/src/context/LanguageContext';
@@ -12,15 +12,58 @@ import { TamiScrollbar } from '@/src/components/ui/TamiScrollbar';
 import { OfflineIndicator } from '@/src/components/ui/OfflineIndicator';
 import { TamiGlobalLoader } from '@/src/components/ui/TamiGlobalLoader';
 import { ErrorBoundary } from '@/src/components/ui/ErrorBoundary';
+import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import { ChatPage } from '@/src/pages/ChatPage';
-import { CallsPage } from '@/src/pages/CallsPage';
-import { SettingsPage } from '@/src/pages/SettingsPage';
-import { ProfilePage } from '@/src/pages/ProfilePage';
-import { NotificationsPage } from '@/src/pages/NotificationsPage';
-import { LoginPage, RegisterPage } from '@/src/pages/AuthPages';
+
+const loadCallsPage = () => import('@/src/pages/CallsPage').then((m) => ({ default: m.CallsPage }));
+const loadSettingsPage = () =>
+  import('@/src/pages/SettingsPage').then((m) => ({ default: m.SettingsPage }));
+const loadProfilePage = () =>
+  import('@/src/pages/ProfilePage').then((m) => ({ default: m.ProfilePage }));
+const loadNotificationsPage = () =>
+  import('@/src/pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }));
+const loadLoginPage = () => import('@/src/pages/AuthPages').then((m) => ({ default: m.LoginPage }));
+const loadRegisterPage = () =>
+  import('@/src/pages/AuthPages').then((m) => ({ default: m.RegisterPage }));
+
+const CallsPage = lazy(loadCallsPage);
+const SettingsPage = lazy(loadSettingsPage);
+const ProfilePage = lazy(loadProfilePage);
+const NotificationsPage = lazy(loadNotificationsPage);
+const LoginPage = lazy(loadLoginPage);
+const RegisterPage = lazy(loadRegisterPage);
+
+function RouteSkeletonFallback() {
+  return (
+    <div className="w-full min-h-[240px] flex items-center justify-center py-12">
+      <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full tami-glass-subtle">
+        <TamiGradientSpinner size={16} />
+      </div>
+    </div>
+  );
+}
 
 function TamiRouter() {
   const { route } = useAppState();
+
+  // Warm secondary route chunks during browser idle time so opening Settings/Calls feels instant
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const prefetch = () => {
+      void loadSettingsPage();
+      void loadCallsPage();
+      void loadProfilePage();
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(prefetch, { timeout: 1400 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(prefetch, 600);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   let page: React.ReactNode;
   switch (route) {
@@ -50,7 +93,7 @@ function TamiRouter() {
 
   return (
     <ErrorBoundary scope="route" resetKey={route}>
-      {page}
+      <Suspense fallback={<RouteSkeletonFallback />}>{page}</Suspense>
     </ErrorBoundary>
   );
 }

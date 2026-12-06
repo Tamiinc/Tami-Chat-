@@ -18,7 +18,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, rtdb } from './config';
-import type { PresencePrivacy } from '@/src/types/tami';
+import type { LanguageCode, PresencePrivacy } from '@/src/types/tami';
 
 export type PresenceStatusType = 'online' | 'busy' | 'offline' | 'unknown';
 
@@ -645,7 +645,7 @@ export function useUserPresence(
 
 export function formatLastSeenLabel(
   presence: UserPresenceState,
-  language: 'vi' | 'en'
+  language: LanguageCode
 ): string {
   if (
     presence.status === 'unknown' ||

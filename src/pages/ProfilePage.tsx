@@ -270,10 +270,10 @@ export function ProfilePage() {
         <button
           type="button"
           onClick={() => navigate('chat')}
-          className="min-h-[38px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5"
+          className="min-h-[38px] px-4 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5"
         >
           <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-          <span>Quay lại Tin nhắn</span>
+          <span>{dict.common.backToHome}</span>
         </button>
         <EmptyState
           icon={<MessageSquareText strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />}
@@ -321,10 +321,10 @@ export function ProfilePage() {
         <button
           type="button"
           onClick={() => navigate('chat')}
-          className="min-h-[38px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
+          className="min-h-[38px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
         >
           <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-          <span>Quay lại Tin nhắn</span>
+          <span>{dict.common.backToHome}</span>
         </button>
 
         <GlassCard className="p-8 sm:p-12 text-center flex flex-col items-center justify-center space-y-4">
@@ -364,19 +364,19 @@ export function ProfilePage() {
         <button
           type="button"
           onClick={() => navigate('chat')}
-          className="min-h-[38px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
+          className="min-h-[38px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
         >
           <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-          <span>Quay lại Tin nhắn</span>
+          <span>{dict.common.backToHome}</span>
         </button>
       ) : (
         <button
           type="button"
           onClick={() => navigate('settings')}
-          className="min-h-[38px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
+          className="min-h-[38px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
         >
           <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-          <span>Quay lại Cài đặt</span>
+          <span>{dict.common.backToSettings}</span>
         </button>
       )}
 

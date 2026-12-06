@@ -466,7 +466,7 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
               aria-label={dict.common.languageLabel}
               className="w-8 h-8 rounded-full tami-glass-subtle text-[11px] font-bold text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] flex items-center justify-center"
             >
-              {language === 'vi' ? 'VI' : 'EN'}
+              {language.toUpperCase()}
             </button>
             <button
               type="button"
@@ -605,7 +605,7 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
                     className="w-full max-w-[300px] h-[42px] rounded-full bg-white hover:bg-slate-100 text-black font-extrabold text-xs flex items-center justify-center gap-2.5 transition active:scale-95 shadow-md disabled:opacity-50"
                   >
                     <GoogleColorIcon />
-                    <span>Đăng nhập với Google</span>
+                    <span>{dict.auth.loginWithGoogle}</span>
                   </button>
                   <button
                     type="button"
@@ -614,14 +614,14 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
                     className="w-full max-w-[300px] h-[42px] rounded-full bg-[#161b22] hover:bg-[#21262d] border border-white/20 hover:border-amber-500/50 text-white font-extrabold text-xs flex items-center justify-center gap-2.5 transition active:scale-95 shadow-md disabled:opacity-50"
                   >
                     <Github className="w-4 h-4 shrink-0" />
-                    <span>Đăng nhập với GitHub</span>
+                    <span>{dict.auth.loginWithGithub}</span>
                   </button>
                 </div>
 
                 <div className="relative flex py-1 items-center">
                   <div className="flex-grow border-t border-[var(--tami-divider)]" />
                   <span className="shrink mx-3 text-[10px] font-bold uppercase tracking-wider text-[var(--tami-text-muted)]">
-                    hoặc tài khoản Tami ID™
+                    {dict.auth.orDivider}
                   </span>
                   <div className="flex-grow border-t border-[var(--tami-divider)]" />
                 </div>

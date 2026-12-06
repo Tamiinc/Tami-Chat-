@@ -18,6 +18,7 @@ import type {
   GroupJoinRequest,
   GroupPermissions,
   GroupRole,
+  LanguageCode,
 } from '@/src/types/tami';
 
 export const DEFAULT_GROUP_PERMISSIONS: GroupPermissions = {
@@ -107,7 +108,7 @@ export function formatGroupRoleLabel(role: GroupRole, language: 'vi' | 'en' = 'v
 
 export function formatCommunityRoleLabel(
   role: CommunityRole,
-  language: 'vi' | 'en' = 'vi'
+  language: LanguageCode = 'vi'
 ): string {
   switch (role) {
     case 'community_leader':

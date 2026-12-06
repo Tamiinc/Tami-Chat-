@@ -26,7 +26,7 @@ export interface ShortVideoItem {
 }
 
 export type ThemeMode = 'dark' | 'light' | 'night';
-export type LanguageCode = 'vi' | 'en';
+export type LanguageCode = 'vi' | 'en' | 'ja' | 'ko' | 'zh' | 'fr' | 'es' | 'de' | 'th';
 
 export type FutureCapabilityKey =
   | 'e2ee'

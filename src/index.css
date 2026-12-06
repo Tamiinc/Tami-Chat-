@@ -423,12 +423,12 @@ html:not(.dark) .tami-ambient-orb-2 {
 
 .liquid-dock-shell {
   position: relative;
-  /* Ultra-compact floating pill (~45% width on phones, snug around 3 tabs) */
-  width: min(176px, 50vw);
-  max-width: 188px;
-  height: 48px;
+  /* Balanced floating pill (~72% width on phones, max 350px, fixed full size) */
+  width: min(350px, 72vw);
+  max-width: 350px;
+  height: 54px;
   border-radius: 9999px;
-  padding: 3px;
+  padding: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -457,25 +457,17 @@ html:not(.dark) .tami-ambient-orb-2 {
 
 @media (min-width: 640px) {
   .liquid-dock-shell {
-    width: min(192px, 50vw);
-    max-width: 192px;
-    height: 50px;
+    width: min(352px, 70vw);
+    max-width: 352px;
+    height: 56px;
   }
 }
 
 @media (min-width: 1024px) {
   .tami-bottom-bar-wrap.is-chat-desktop .liquid-dock-shell {
-    width: min(188px, 56%);
-    max-width: 188px;
+    width: min(296px, 80%);
+    max-width: 308px;
   }
-}
-
-/* Scroll Auto-Collapse on sub-pages: shrink width and height cleanly */
-.liquid-dock-shell.dock-compact {
-  width: min(140px, 38vw);
-  height: 40px;
-  padding: 3px;
-  border-radius: 9999px;
 }
 
 .dock-webgl-clip,
@@ -714,16 +706,16 @@ html:not(.dark) #dockSlidingPill.dock-pill-held {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   align-items: center;
-  gap: 1px;
+  gap: 2px;
 }
 
 .dock-item {
   position: relative;
   flex: 1 1 0%;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   height: 100%;
-  padding: 3px 2px 4px;
+  padding: 4px 2px 5px;
   border-radius: 9999px;
   border: none;
   background: transparent;
@@ -733,7 +725,7 @@ html:not(.dark) #dockSlidingPill.dock-pill-held {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.5px;
+  gap: 2px;
   transition:
     transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     padding 0.22s cubic-bezier(0.22, 1, 0.36, 1);
@@ -902,9 +894,9 @@ html.dark .dock-item:hover:not(.is-active) .dock-item-icon {
 }
 
 .dock-item-label {
-  font-size: 8.5px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-size: 9.5px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -915,13 +907,13 @@ html.dark .dock-item:hover:not(.is-active) .dock-item-icon {
     max-height 0.22s ease,
     margin 0.22s ease,
     transform 0.22s ease;
-  max-height: 13px;
+  max-height: 14px;
 }
 
 @media (min-width: 640px) {
   .dock-item-label {
-    font-size: 9px;
-    letter-spacing: -0.01em;
+    font-size: 10.5px;
+    letter-spacing: 0;
   }
 }
 

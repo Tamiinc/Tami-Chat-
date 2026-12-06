@@ -898,7 +898,7 @@ export function AccountVerificationSection() {
               />
             )}
             <span
-              className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${statusChip.cls}`}
+              className={`px-3 py-1 rounded-full text-xs font-bold border ${statusChip.cls}`}
             >
               {statusChip.text}
               {effectiveStatus === 'verified' && effectiveType === 'business'
@@ -963,13 +963,13 @@ export function AccountVerificationSection() {
                   setSelectedType('personal');
                   setErrorMsg('');
                 }}
-                className={`p-3.5 rounded-2xl text-left transition-all border flex items-start gap-3 ${
+                className={`p-4 rounded-3xl text-left transition-all border flex items-start gap-3 ${
                   selectedType === 'personal'
                     ? 'bg-[var(--tami-canvas-elevated)] border-[#FF6500] shadow-sm'
                     : 'tami-glass-subtle border-[var(--tami-glass-border)] hover:bg-[var(--tami-glass)]'
                 }`}
               >
-                <div className="w-9 h-9 rounded-xl tami-gradient-soft flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-2xl tami-gradient-soft flex items-center justify-center shrink-0">
                   <UserCheck className="w-4 h-4 text-[#FF6500]" />
                 </div>
                 <div className="min-w-0">
@@ -989,13 +989,13 @@ export function AccountVerificationSection() {
                   setSelectedType('business');
                   setErrorMsg('');
                 }}
-                className={`p-3.5 rounded-2xl text-left transition-all border flex items-start gap-3 ${
+                className={`p-4 rounded-3xl text-left transition-all border flex items-start gap-3 ${
                   selectedType === 'business'
                     ? 'bg-[var(--tami-canvas-elevated)] border-[#FF6500] shadow-sm'
                     : 'tami-glass-subtle border-[var(--tami-glass-border)] hover:bg-[var(--tami-glass)]'
                 }`}
               >
-                <div className="w-9 h-9 rounded-xl tami-gradient-soft flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-2xl tami-gradient-soft flex items-center justify-center shrink-0">
                   <Building2 className="w-4 h-4 text-[#FFB300]" />
                 </div>
                 <div className="min-w-0">
@@ -1032,7 +1032,7 @@ export function AccountVerificationSection() {
                       value={businessLegalName}
                       onChange={(e) => setBusinessLegalName(e.target.value)}
                       placeholder="VD: Công ty Cổ phần Công nghệ Tami..."
-                      className="w-full min-h-[40px] px-3 rounded-xl tami-glass border border-[var(--tami-glass-border)] text-xs sm:text-sm text-[var(--tami-text-primary)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
+                      className="w-full min-h-[42px] px-4 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs sm:text-sm text-[var(--tami-text-primary)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
                     />
                   </div>
                   <div className="space-y-1">
@@ -1044,7 +1044,7 @@ export function AccountVerificationSection() {
                       value={registrationNumber}
                       onChange={(e) => setRegistrationNumber(e.target.value)}
                       placeholder="VD: 0109xxxxxx"
-                      className="w-full min-h-[40px] px-3 rounded-xl tami-glass border border-[var(--tami-glass-border)] text-xs sm:text-sm text-[var(--tami-text-primary)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
+                      className="w-full min-h-[42px] px-4 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs sm:text-sm text-[var(--tami-text-primary)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
                     />
                   </div>
                 </div>

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Headphones,
   Maximize2,
   Mic,
@@ -12,14 +14,14 @@ import {
   PhoneIncoming,
   PhoneOff,
   RefreshCw,
-  ShieldCheck,
+  Sparkles,
   Speaker,
-  SwitchCamera,
   Users,
   Video,
   VideoOff,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   Room,
@@ -30,6 +32,7 @@ import {
   type RemoteTrack,
 } from 'livekit-client';
 import { Avatar } from '@/src/components/ui/Avatar';
+import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
 import {
   fetchLiveKitToken,
   getUserPresenceSnapshot,
@@ -39,6 +42,7 @@ import {
   type CallSession,
   type CallStatus,
 } from '@/src/lib/firebase/callService';
+import { sendFirestoreMessage } from '@/src/lib/firebase/chatService';
 import {
   startRoomNetworkMonitor,
   type CallNetworkHealth,
@@ -46,6 +50,7 @@ import {
 } from '@/src/lib/call/networkMonitor';
 import { callAudioManager } from '@/src/lib/audio/callAudioManager';
 import { useAppState } from '@/src/context/AppStateContext';
+import { useLanguage } from '@/src/context/LanguageContext';
 
 const RING_TIMEOUT_SEC = 30;
 const RING_TIMEOUT_MS = RING_TIMEOUT_SEC * 1000;
@@ -81,6 +86,7 @@ function formatDuration(seconds: number): string {
 
 export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps) {
   const { currentUser, startCall, pushToast, resolveDisplayName } = useAppState();
+  const { dict } = useLanguage();
   const isCaller = call.callerId === currentUser.id;
   const peerId = isCaller ? call.calleeId : call.callerId;
   const rawPeerName = isCaller ? call.calleeName : call.callerName;
@@ -97,6 +103,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   const [showParticipants, setShowParticipants] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
+  const [skinSmoothing, setSkinSmoothing] = useState(true);
   const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
   const [selectedAudioOutputId, setSelectedAudioOutputId] = useState<string>('default');
   const [sinkIdSupported, setSinkIdSupported] = useState<boolean>(() =>
@@ -135,6 +142,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   const acceptedLocallyRef = useRef(false);
   const isTerminatedOrUnmountedRef = useRef(false);
   const historyRecordedRef = useRef(false);
+  const callEventSentRef = useRef(false);
 
   const status: CallStatus = diagnosticOverride?.status ?? callState.status;
 
@@ -172,6 +180,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     acceptedLocallyRef.current = false;
     isTerminatedOrUnmountedRef.current = false;
     historyRecordedRef.current = false;
+    callEventSentRef.current = false;
     connectedStartedRef.current = null;
     ringStartedAtRef.current = typeof call.createdAt === 'number' ? call.createdAt : Date.now();
     setRemainingRingSec(RING_TIMEOUT_SEC);
@@ -558,13 +567,15 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     }
   }, [camOff, status, pipCorner]);
 
-  const persistHistoryOnce = (finalStatus: CallStatus) => {
+  const persistHistoryOnce = (finalStatus: CallStatus, eventStatusOverride?: string) => {
     if (diagnosticOverride?.skipSideEffects) return;
     if (!isCaller || historyRecordedRef.current || finalStatus === 'busy') return;
     historyRecordedRef.current = true;
     const finalDuration = connectedStartedRef.current
       ? Math.max(1, Math.floor((Date.now() - connectedStartedRef.current) / 1000))
       : 0;
+    const resolvedHistoryStatus: CallStatus =
+      finalDuration > 0 && finalStatus === 'ended' ? 'ended' : finalStatus;
     void recordCallHistory({
       callId: call.id,
       conversationId: call.conversationId,
@@ -577,11 +588,32 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       participantIds: call.participantIds || [call.callerId, call.calleeId],
       isVideo: call.isVideo,
       isGroup: call.isGroup,
-      status: finalDuration > 0 && finalStatus === 'ended' ? 'ended' : finalStatus,
+      status: resolvedHistoryStatus,
       startedAtMs: typeof call.createdAt === 'number' ? call.createdAt : Date.now(),
       endedAtMs: Date.now(),
       durationSeconds: finalDuration,
     });
+
+    if (
+      !callEventSentRef.current &&
+      call.conversationId &&
+      !call.conversationId.startsWith('conv-')
+    ) {
+      callEventSentRef.current = true;
+      const resolvedEventStatus = eventStatusOverride || resolvedHistoryStatus;
+      void sendFirestoreMessage({
+        conversationId: call.conversationId,
+        sender: currentUser,
+        content: call.isVideo ? dict.calls.videoCall : dict.calls.voiceCall,
+        isSystemNotice: false,
+        callEvent: {
+          callId: call.id,
+          isVideo: call.isVideo,
+          status: resolvedEventStatus,
+          durationSeconds: finalDuration,
+        },
+      }).catch(() => {});
+    }
   };
 
   // Persist call history once when call reaches a terminal state
@@ -627,10 +659,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     isTerminatedOrUnmountedRef.current = true;
     callAudioManager.stopAll();
     disconnectRoomAndTracks();
+    const cancelledByCaller = isCaller && (status === 'ringing' || status === 'initiating');
     const nextStatus: CallStatus =
       status === 'ringing' || status === 'initiating' ? 'missed' : 'ended';
     if (!diagnosticOverride?.skipSideEffects) {
-      persistHistoryOnce(nextStatus);
+      persistHistoryOnce(nextStatus, cancelledByCaller ? 'cancelled' : undefined);
       await updateCallStatus(call.id, nextStatus, {
         endedAtMs: Date.now(),
         durationSeconds: durationSec,
@@ -803,49 +836,44 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     }
     switch (status) {
       case 'initiating':
-        return 'Đang gọi...';
+        return dict.calls.calling;
       case 'ringing':
         if (isCaller) {
-          return calleeOfflineHint
-            ? 'Đang đổ chuông · Người nhận ngoại tuyến'
-            : 'Đang đổ chuông';
+          return calleeOfflineHint ? dict.calls.ringingOffline : dict.calls.ringing;
         }
-        return call.isVideo ? 'Cuộc gọi Video đến' : 'Cuộc gọi Thoại đến';
+        return call.isVideo ? dict.calls.incomingVideo : dict.calls.incomingVoice;
       case 'connecting':
-        return 'Đang kết nối LiveKit...';
+        return dict.calls.connecting;
       case 'connected':
         return networkState.health === 'unstable'
-          ? 'Đang ổn định lại kết nối...'
-          : 'Đang kết nối trực tiếp';
+          ? dict.calls.reconnecting
+          : formatDuration(durationSec);
       case 'reconnecting':
-        return 'Mạng yếu, đang kết nối lại...';
+        return dict.calls.reconnecting;
       case 'rejected':
-        return 'Đối phương đã từ chối cuộc gọi';
+        return dict.calls.declinedMsg;
       case 'missed':
-        return 'Người nhận không trả lời';
+        return dict.calls.missedMsg;
       case 'busy':
-        return 'Người nhận đang bận';
+        return dict.calls.busyMsg;
       case 'failed':
-        return 'Cuộc gọi thất bại';
+        return dict.calls.failedMsg;
       case 'ended':
       default:
-        return `Cuộc gọi đã kết thúc${durationSec > 0 ? ` · ${formatDuration(durationSec)}` : ''}`;
+        return `${dict.calls.endedMsg}${durationSec > 0 ? ` · ${formatDuration(durationSec)}` : ''}`;
     }
   })();
 
-  // Circular 60s countdown ring math (radius = 58px inside 128x128 SVG)
-  const ringRadius = 58;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringProgress = Math.max(0, Math.min(1, remainingRingSec / RING_TIMEOUT_SEC));
-  const ringDashOffset = ringCircumference * (1 - ringProgress);
-
   const controlsEnabled = status === 'connected' || status === 'reconnecting';
+  const isVideoMode = Boolean(
+    call.isVideo || !camOff || hasRemoteVideo || hasRemoteScreenShare || diagnosticOverride?.localCamActive
+  );
 
   if (isMinimized) {
     return (
       <div
         ref={modalRootRef}
-        className="fixed bottom-24 right-4 z-[100] max-w-sm rounded-2xl tami-call-glass-popover p-3 flex items-center gap-3 shadow-2xl border border-white/25 animate-in fade-in slide-in-from-bottom-3"
+        className="fixed bottom-24 right-4 z-[100] max-w-sm rounded-3xl tami-call-glass-popover p-3 flex items-center gap-3 shadow-2xl border border-white/25 animate-in fade-in slide-in-from-bottom-3"
       >
         <div ref={remoteAudioContainerRef} className="hidden" />
         <div className="relative shrink-0">
@@ -886,9 +914,9 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           <button
             type="button"
             onClick={handleEndCall}
-            aria-label="Kết thúc cuộc gọi"
-            title="Kết thúc"
-            className="w-8 h-8 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow transition-colors"
+            aria-label={dict.calls.endBtn}
+            title={dict.calls.endBtn}
+            className="w-8 h-8 rounded-full bg-[#EF4444] hover:bg-[#DC2626] text-white flex items-center justify-center shadow transition-colors"
           >
             <PhoneOff className="w-4 h-4" />
           </button>
@@ -900,122 +928,145 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   return (
     <div
       ref={modalRootRef}
-      className="fixed inset-0 z-[100] bg-black/88 backdrop-blur-xl flex items-center justify-center p-2 sm:p-6"
+      className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-xl flex items-center justify-center p-0 sm:p-5"
     >
       {/* Hidden audio container for remote audio tracks */}
       <div ref={remoteAudioContainerRef} className="hidden" />
 
       <div
-        className={`relative w-full overflow-hidden flex flex-col justify-between shadow-2xl border border-white/20 ${
+        className={`relative w-full overflow-hidden flex flex-col justify-between shadow-2xl ${
           isFullscreen
             ? 'h-full max-w-none rounded-none'
-            : 'h-[calc(100dvh-16px)] max-h-[820px] sm:h-auto sm:aspect-video sm:max-w-4xl rounded-3xl'
+            : isVideoMode
+              ? 'h-[100dvh] sm:h-[86dvh] sm:max-h-[820px] sm:max-w-4xl rounded-none sm:rounded-[34px] border-0 sm:border sm:border-white/15 bg-[#0B111E]'
+              : 'h-[100dvh] sm:h-[780px] sm:max-h-[90dvh] sm:max-w-[440px] rounded-none sm:rounded-[34px] border-0 sm:border sm:border-white/20 bg-gradient-to-b from-[#0C7BFF] via-[#0068FF] to-[#0050C8]'
         }`}
       >
-        {/* Vietnamese Cultural Call Wallpapers (Desktop Landscape / Mobile Portrait) */}
-        <picture className="pointer-events-none select-none absolute inset-0 z-0 w-full h-full">
-          <source
-            media="(orientation: portrait), (max-width: 767px)"
-            srcSet="/assets/aistudio/_i_n_Tho_i_e330d0ad.png"
-          />
-          <img
-            src="/assets/aistudio/M_y_T_nh_e6145588.png"
-            alt="Hình nền cuộc gọi Tami Chat"
-            className="w-full h-full object-cover object-center"
-          />
-        </picture>
-
-        {/* Active Remote Video / ScreenShare Feed */}
-        <video
-          ref={remoteVideoRef}
-          autoPlay
-          playsInline
-          className={`absolute inset-0 z-[1] w-full h-full ${
-            hasRemoteScreenShare ? 'object-contain bg-black' : 'object-cover'
-          } transition-opacity duration-200 ${
-            hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}
-        />
-
-        {/* Remote Demo Backdrop Simulation Guard when remoteCamActive is explicitly previewed without MediaStream */}
-        {diagnosticOverride?.remoteCamActive && (
-          <div className="absolute inset-0 z-[1] bg-gradient-to-br from-[#10203a] via-[#152d4f] to-[#0a1426] flex items-center justify-center">
-            <div className="flex flex-col items-center gap-3 opacity-85">
-              <Avatar src={peerAvatar} name={peerName} size="xl" className="ring-4 ring-white/25" />
-              <span className="text-xs font-semibold text-sky-200/80 tracking-wide">
-                Luồng video từ {peerName}
-              </span>
+        {/* Background: Video Mode uses blurred avatar backdrop + active remote stream; Voice Mode uses crisp vivid blue */}
+        {isVideoMode && (
+          <>
+            <div className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden bg-[#0E1628]">
+              {peerAvatar ? (
+                <img
+                  src={peerAvatar}
+                  alt={peerName}
+                  className="w-full h-full object-cover scale-125 blur-3xl opacity-55"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-[#132645] via-[#0E1A30] to-[#080F1E]" />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/65" />
             </div>
-          </div>
+
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              className={`absolute inset-0 z-[1] w-full h-full ${
+                hasRemoteScreenShare ? 'object-contain bg-black' : 'object-cover'
+              } transition-opacity duration-200 ${
+                hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+            />
+
+            {diagnosticOverride?.remoteCamActive && (
+              <div className="absolute inset-0 z-[1] bg-gradient-to-br from-[#10203a] via-[#152d4f] to-[#0a1426] flex items-center justify-center">
+                <div className="flex flex-col items-center gap-3 opacity-85">
+                  <Avatar src={peerAvatar} name={peerName} size="xl" className="ring-4 ring-white/25" />
+                  <span className="text-xs font-semibold text-sky-200/80 tracking-wide">
+                    {peerName}
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
         )}
 
-        {/* Top Header */}
-        <div className="relative z-20 p-3 sm:p-5 bg-gradient-to-b from-[#040d1c]/80 via-[#06152b]/40 to-transparent">
+        {/* TOP HEADER */}
+        <div
+          className={`relative z-20 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 ${
+            isVideoMode ? 'bg-gradient-to-b from-black/55 via-black/25 to-transparent' : ''
+          }`}
+        >
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#061a36]/70 backdrop-blur-md border border-white/20 text-xs text-white shadow-sm min-w-0">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-bold truncate">{peerName}</span>
-                <span className="text-white/50 hidden sm:inline">·</span>
-                <span className="text-white/80 shrink-0 hidden sm:inline">
-                  {call.isVideo ? 'Video' : 'Thoại'}
-                </span>
-              </div>
+            {/* Left: Minimize circular '<' button */}
+            <button
+              type="button"
+              onClick={() => setIsMinimized(true)}
+              aria-label={dict.calls.minimizeCall}
+              title={dict.calls.minimizeCall}
+              className={`w-10 h-10 rounded-full flex items-center justify-center text-white transition-all active:scale-95 shrink-0 ${
+                isVideoMode
+                  ? 'bg-black/35 hover:bg-black/55 backdrop-blur-md border border-white/15'
+                  : 'bg-white/16 hover:bg-white/26'
+              }`}
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
 
-              {(status === 'connected' || status === 'reconnecting') && (
-                <div
-                  data-testid="call-duration-timer"
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#061a36]/72 backdrop-blur-md border text-xs font-bold tabular-nums shadow-sm transition-colors duration-200 ${
-                    isTimerYellow
-                      ? 'border-yellow-400/50 text-[#FACC15]'
-                      : 'border-white/20 text-white'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isTimerYellow ? 'bg-[#FACC15] animate-pulse' : 'bg-emerald-400'
+            {/* Center: Voice displays 'Tami Chat'; Video displays peer avatar + name + status/timer */}
+            {isVideoMode ? (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Avatar src={peerAvatar} name={peerName} size="sm" className="ring-2 ring-white/30 shrink-0" />
+                <div className="min-w-0 text-left">
+                  <p className="text-sm font-bold text-white truncate leading-tight">
+                    {peerName}
+                  </p>
+                  <p
+                    data-testid="call-duration-timer"
+                    className={`text-[11px] font-semibold tabular-nums truncate ${
+                      isTimerYellow ? 'text-[#FACC15]' : 'text-white/85'
                     }`}
-                  />
-                  <span>{formatDuration(durationSec)}</span>
+                  >
+                    {statusText}
+                  </p>
                 </div>
-              )}
-            </div>
+              </div>
+            ) : (
+              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white">
+                {dict.brandName}
+              </span>
+            )}
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {remoteParticipants.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowParticipants((v) => !v)}
-                  className="min-h-[36px] px-2.5 rounded-xl bg-[#061a36]/65 backdrop-blur-md border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span className="tabular-nums">{remoteParticipants.length + 1}</span>
-                </button>
-              )}
+            {/* Right: Voice switches to Video camera; Video flips camera front/back */}
+            {isVideoMode ? (
               <button
                 type="button"
-                onClick={handleToggleFullscreen}
-                aria-label="Toàn màn hình"
-                className="w-9 h-9 rounded-xl bg-[#061a36]/65 backdrop-blur-md border border-white/20 flex items-center justify-center text-white hover:bg-[#061a36]/85 shadow-sm transition-colors"
+                onClick={handleSwitchCamera}
+                disabled={camOff || !controlsEnabled}
+                aria-label="Đổi camera"
+                title="Đổi camera"
+                className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md border border-white/15 disabled:opacity-45 flex items-center justify-center text-white transition-all active:scale-95 shrink-0"
               >
-                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <RefreshCw className="w-4 h-4" />
               </button>
-            </div>
+            ) : (
+              <button
+                type="button"
+                onClick={toggleCam}
+                disabled={!controlsEnabled}
+                aria-label={dict.calls.camBtn}
+                title={dict.calls.camBtn}
+                className="w-10 h-10 rounded-full bg-white/16 hover:bg-white/26 disabled:opacity-45 flex items-center justify-center text-white transition-all active:scale-95 shrink-0"
+              >
+                <Video className="w-5 h-5" />
+              </button>
+            )}
           </div>
 
-          {/* Weak Network Warning Banner with real participant display name & yellow spinner */}
+          {/* Weak Network Banner */}
           {showWeakNetworkWarning && (
             <div
               role="status"
               data-testid="call-weak-network-banner"
-              className="mt-2.5 mx-auto max-w-lg px-3.5 py-2 rounded-2xl bg-[#1a1506]/82 backdrop-blur-md border border-yellow-400/45 flex items-center justify-center gap-2.5 text-xs font-semibold text-[#FACC15] shadow-lg"
+              className="mt-2.5 mx-auto max-w-md px-3.5 py-2 rounded-full bg-black/55 backdrop-blur-md border border-yellow-400/45 flex items-center justify-center gap-2 text-xs font-semibold text-[#FACC15] shadow-lg"
             >
               <span
                 aria-hidden="true"
                 className="w-3.5 h-3.5 rounded-full border-2 border-[#FACC15] border-t-transparent animate-spin shrink-0"
               />
-              <span className="text-center leading-snug">
-                {peerName} có kết nối không ổn định. Vui lòng chờ trong giây lát.
+              <span className="text-center leading-snug truncate">
+                {peerName} · {dict.calls.reconnecting}
               </span>
             </div>
           )}
@@ -1026,15 +1077,15 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
               <button
                 type="button"
                 onClick={() => callAudioManager.unlockPlayback()}
-                className="px-4 py-2 rounded-xl tami-gradient text-[#111318] text-xs font-bold inline-flex items-center gap-2 shadow-lg"
+                className="px-4 py-2 rounded-full bg-white text-[#005CE6] text-xs font-bold inline-flex items-center gap-2 shadow-lg"
               >
                 <Volume2 className="w-4 h-4" />
-                <span>Nhấn để bật âm thanh chuông cuộc gọi</span>
+                <span>Nhấn để bật âm thanh chuông</span>
               </button>
             </div>
           )}
 
-          {/* Error / permission alert */}
+          {/* Error alert */}
           {errorBanner && (
             <div className="mt-2 mx-auto max-w-md px-4 py-2 rounded-2xl bg-red-950/85 backdrop-blur-md border border-red-400/40 text-xs font-semibold text-red-100 text-center shadow-lg">
               {errorBanner}
@@ -1042,60 +1093,67 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           )}
         </div>
 
-        {/* Center Stage: Clean Circular Avatar with Dedicated State Rings */}
-        <div className="relative z-10 flex-1 flex items-center justify-center px-4 min-h-0">
-          {!hasRemoteVideo && (
+        {/* CENTER STAGE */}
+        <div className="relative z-10 flex-1 flex items-center justify-center px-5 min-h-0">
+          {!isVideoMode && (
             <div className="flex flex-col items-center gap-5 text-center max-w-xs sm:max-w-sm">
-              <div className="relative w-32 h-32 flex items-center justify-center">
-                {/* Radiating continuous concentric wave rings ONLY during ringing state */}
-                {status === 'ringing' && !isTerminal && !acceptedOnOtherDevice && (
+              <div className="relative w-36 h-36 flex items-center justify-center">
+                {/* Concentric soft blue pulsing wave rings */}
+                {!isTerminal && !acceptedOnOtherDevice && (
                   <>
-                    <span className="tami-call-wave" />
-                    <span className="tami-call-wave tami-call-wave-delay-1" />
-                    <span className="tami-call-wave tami-call-wave-delay-2" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-white/15 animate-ping [animation-duration:2.6s]"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="absolute -inset-4 rounded-full bg-white/10 animate-pulse"
+                    />
                   </>
                 )}
 
-                {/* Rotating Clockwise Spinner Ring: White for initiating/connecting */}
-                {(status === 'initiating' || status === 'connecting') && !isTerminal && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute -inset-2 rounded-full border-2 border-white/85 border-t-transparent animate-spin pointer-events-none"
+                <div className="w-28 h-28 rounded-full overflow-hidden ring-4 ring-white/30 shadow-2xl relative z-10 bg-black/20 flex items-center justify-center">
+                  <Avatar
+                    src={peerAvatar}
+                    name={peerName}
+                    size="xl"
+                    className="w-full h-full"
                   />
-                )}
-
-                {/* Rotating Clockwise Spinner Ring: Orange for ringing */}
-                {status === 'ringing' && !isTerminal && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute -inset-2 rounded-full border-2 border-amber-500 border-t-transparent animate-spin pointer-events-none"
-                  />
-                )}
-
-                <Avatar
-                  src={peerAvatar}
-                  name={peerName}
-                  size="xl"
-                  className="shadow-2xl relative z-10"
-                />
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <h2 className="text-xl sm:text-2xl font-bold text-white drop-shadow-sm">
+              <div className="space-y-1.5">
+                <h2 className="text-2xl sm:text-[26px] font-bold text-white tracking-tight drop-shadow-sm">
                   {peerName}
                 </h2>
                 <p
-                  className={`text-sm font-semibold tabular-nums ${
-                    isTimerYellow
-                      ? 'text-[#FACC15]'
-                      : isTerminal
-                        ? 'text-amber-200'
-                        : 'text-sky-100/90'
+                  data-testid={!isVideoMode ? 'call-duration-timer' : undefined}
+                  className={`text-sm font-medium tabular-nums ${
+                    isTimerYellow ? 'text-[#FACC15]' : 'text-white/90'
                   }`}
                 >
                   {statusText}
                 </p>
+
+                {!speakerMuted && !isTerminal && (status === 'connected' || status === 'connecting' || status === 'ringing') && (
+                  <div className="pt-2 flex justify-center">
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/20 backdrop-blur-md text-xs font-semibold text-white/95">
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>{dict.calls.speakerActiveBanner}</span>
+                    </span>
+                  </div>
+                )}
               </div>
+            </div>
+          )}
+
+          {/* Video mode center indicator when waiting before remote stream attaches */}
+          {isVideoMode && !hasRemoteVideo && !diagnosticOverride?.remoteCamActive && (
+            <div className="flex flex-col items-center gap-4 text-center">
+              <div className="w-28 h-28 rounded-full overflow-hidden ring-4 ring-white/25 shadow-2xl">
+                <Avatar src={peerAvatar} name={peerName} size="xl" className="w-full h-full" />
+              </div>
+              <p className="text-sm font-semibold text-white/90">{statusText}</p>
             </div>
           )}
 
@@ -1106,13 +1164,18 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
               onClick={cyclePipCorner}
               title="Nhấn để đổi góc khung hình của bạn"
               aria-label="Khung camera của bạn"
-              className={`group absolute ${pipCornerClass} w-24 sm:w-36 aspect-[3/4] sm:aspect-video rounded-2xl overflow-hidden border border-white/40 bg-[#081326] shadow-2xl z-20 transition-all duration-300 focus:outline-none`}
+              className={`group absolute ${pipCornerClass} w-28 sm:w-40 aspect-[3/4] sm:aspect-video rounded-3xl overflow-hidden border-2 border-white/35 bg-[#081326] shadow-2xl z-20 transition-all duration-300 focus:outline-none`}
             >
               <video
                 ref={localVideoRef}
                 autoPlay
                 playsInline
                 muted
+                style={
+                  skinSmoothing
+                    ? { filter: 'brightness(1.04) contrast(0.96) saturate(1.06) blur(0.35px)' }
+                    : undefined
+                }
                 className={`w-full h-full object-cover ${
                   facingMode === 'user' ? 'scale-x-[-1]' : ''
                 }`}
@@ -1123,40 +1186,40 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                   <span className="text-[10px] font-bold text-white/80">Bạn</span>
                 </div>
               )}
-              <span className="absolute bottom-1 right-1.5 px-1.5 py-0.5 rounded-md bg-black/55 text-[9px] font-bold text-white/85 opacity-0 group-hover:opacity-100 transition-opacity">
+              <span className="absolute bottom-1.5 right-2 px-1.5 py-0.5 rounded-full bg-black/55 text-[9px] font-bold text-white/85 opacity-0 group-hover:opacity-100 transition-opacity">
                 Đổi góc
               </span>
             </button>
           )}
 
-          {/* Local Camera-off mini badge when in active video call */}
-          {!showLocalPipVideo && isActiveCall && call.isVideo && !isTerminal && (
+          {/* Local Camera-off mini badge */}
+          {!showLocalPipVideo && isActiveCall && isVideoMode && !isTerminal && (
             <div
-              className={`absolute ${pipCornerClass} w-20 sm:w-28 aspect-[3/4] sm:aspect-video rounded-2xl bg-[#07152a]/80 backdrop-blur-md border border-white/25 shadow-xl z-20 flex flex-col items-center justify-center gap-1.5`}
+              className={`absolute ${pipCornerClass} w-24 sm:w-32 aspect-[3/4] sm:aspect-video rounded-3xl bg-black/55 backdrop-blur-md border border-white/20 shadow-xl z-20 flex flex-col items-center justify-center gap-1.5`}
             >
               <Avatar src={currentUser.avatarUrl} name={currentUser.name} size="sm" />
-              <span className="text-[10px] font-semibold text-white/75">Camera đang tắt</span>
+              <span className="text-[10px] font-semibold text-white/75">{dict.calls.camBtn} OFF</span>
             </div>
           )}
 
           {/* Group / Call Participants Drawer */}
           {showParticipants && (
-            <div className="absolute top-3 left-3 sm:left-5 w-60 rounded-2xl tami-call-glass-popover p-3.5 space-y-2.5 z-30">
+            <div className="absolute top-3 left-3 sm:left-5 w-64 rounded-3xl bg-[#161820]/95 backdrop-blur-2xl border border-white/15 p-4 space-y-2.5 z-30 shadow-2xl">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold text-sky-200/85">
-                  Người tham gia ({remoteParticipants.length + 1})
+                <p className="text-xs font-bold text-white">
+                  {dict.calls.participants} ({remoteParticipants.length + 1})
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowParticipants(false)}
-                  className="text-[11px] text-white/60 hover:text-white font-bold"
+                  className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
                 >
-                  Đóng
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div className="space-y-2 text-xs text-white">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold">{currentUser.name} (Bạn)</span>
+                  <span className="truncate font-semibold">{currentUser.name}</span>
                   {micMuted ? (
                     <MicOff className="w-3.5 h-3.5 text-red-400 shrink-0" />
                   ) : (
@@ -1180,254 +1243,340 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           )}
         </div>
 
-        {/* Bottom Restrained Liquid Glass Call Control Bar */}
-        <div className="relative z-30 px-4 pt-5 pb-4 sm:pb-6 bg-gradient-to-t from-[#030b18]/88 via-[#06152b]/48 to-transparent flex justify-center">
-          <div className="relative flex flex-col items-center">
-            {/* Popover A: Audio Output Device Selector */}
-            {audioMenuOpen && isActiveCall && (
-              <div className="absolute bottom-full mb-3 w-64 rounded-2xl tami-call-glass-popover p-2.5 space-y-1.5 text-xs text-white z-40">
-                <div className="px-2 py-1 flex items-center justify-between border-b border-white/10">
-                  <span className="font-bold text-white/90">Thiết bị phát âm thanh</span>
-                  <button
-                    type="button"
-                    onClick={toggleSpeakerMute}
-                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
-                      speakerMuted ? 'bg-amber-500 text-slate-950' : 'bg-white/10 text-white/85'
-                    }`}
-                  >
-                    {speakerMuted ? 'Đang tắt tiếng' : 'Tắt tiếng'}
-                  </button>
-                </div>
-
-                {!sinkIdSupported ? (
-                  <p className="px-2 py-2 text-[11px] text-white/75 leading-relaxed">
-                    Trình duyệt này không hỗ trợ chuyển cổng phát âm thanh từ trang web (đang dùng cài đặt âm thanh hệ thống).
-                  </p>
-                ) : audioOutputs.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleSelectAudioOutput('default')}
-                    className="w-full px-2.5 py-2 rounded-xl bg-white/10 flex items-center justify-between text-left font-semibold"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Speaker className="w-3.5 h-3.5 text-sky-300" />
-                      <span>Loa mặc định hệ thống</span>
-                    </span>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  </button>
-                ) : (
-                  audioOutputs.map((dev, idx) => {
-                    const id = dev.deviceId || 'default';
-                    const selected = selectedAudioOutputId === id;
-                    const label = dev.label || `Loa / Tai nghe ${idx + 1}`;
-                    const isHeadset = /head|tai|airpods|bluetooth|ear/i.test(label);
-                    return (
-                      <button
-                        key={id + idx}
-                        type="button"
-                        onClick={() => void handleSelectAudioOutput(id)}
-                        className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 text-left transition-colors ${
-                          selected ? 'bg-white/18 font-bold' : 'hover:bg-white/10 font-medium'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-2 min-w-0">
-                          {isHeadset ? (
-                            <Headphones className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                          ) : (
-                            <Speaker className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                          )}
-                          <span className="truncate">{label}</span>
-                        </span>
-                        {selected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                      </button>
-                    );
-                  })
-                )}
+        {/* BOTTOM CALL CONTROL BAR */}
+        <div
+          className={`relative z-30 px-5 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] flex justify-center ${
+            isVideoMode ? 'bg-gradient-to-t from-black/75 via-black/35 to-transparent' : ''
+          }`}
+        >
+          {!isCaller && status === 'ringing' ? (
+            <div className="flex items-center justify-center gap-12 sm:gap-16">
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRejectIncoming}
+                  aria-label={dict.calls.rejectBtn}
+                  className="w-16 h-16 rounded-full bg-[#EF4444] hover:bg-[#DC2626] text-white flex items-center justify-center shadow-xl transition-transform active:scale-95"
+                >
+                  <PhoneOff className="w-7 h-7" />
+                </button>
+                <span className="text-xs font-semibold text-white">{dict.calls.rejectBtn}</span>
               </div>
-            )}
-
-            {/* Popover B: `...` More Menu (Screen Share, Flip Cam, Fullscreen, Participants) */}
-            {moreMenuOpen && isActiveCall && (
-              <div className="absolute bottom-full mb-3 right-0 w-56 rounded-2xl tami-call-glass-popover p-2 space-y-1 text-xs text-white z-40">
+              <div className="flex flex-col items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleToggleScreenShare}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center justify-between gap-2 text-left font-semibold"
+                  onClick={handleAcceptIncoming}
+                  aria-label={dict.calls.acceptBtn}
+                  className="w-16 h-16 rounded-full bg-[#22C55E] hover:bg-[#16A34A] text-white flex items-center justify-center shadow-xl transition-transform active:scale-95"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Monitor className="w-4 h-4 text-sky-300" />
-                    <span>{screenSharing ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình'}</span>
-                  </span>
-                  {screenSharing && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                  <PhoneIncoming className="w-7 h-7" />
                 </button>
-
+                <span className="text-xs font-semibold text-white">{dict.calls.acceptBtn}</span>
+              </div>
+            </div>
+          ) : isTerminal ? (
+            <div className="flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  void startCall(peerId, peerName, call.isVideo, call.conversationId, peerAvatar);
+                }}
+                className="min-h-[46px] px-6 rounded-full bg-white text-[#005CE6] font-bold text-sm inline-flex items-center gap-2 shadow-lg hover:brightness-95 transition"
+              >
+                <Phone className="w-4 h-4" />
+                <span>{dict.calls.callBack}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[46px] px-6 rounded-full bg-white/18 hover:bg-white/28 text-white text-sm font-bold transition"
+              >
+                {dict.calls.closeBtn}
+              </button>
+            </div>
+          ) : isVideoMode ? (
+            /* VIDEO CALL: 4 Circular Controls + Labels Below (Camera, Mic, End, More) */
+            <div className="w-full max-w-sm flex items-start justify-around gap-3">
+              <div className="flex flex-col items-center gap-2">
                 <button
                   type="button"
-                  disabled={camOff}
+                  onClick={toggleCam}
+                  disabled={!controlsEnabled}
+                  aria-label={dict.calls.camBtn}
+                  className={`w-14 h-14 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-45 shadow-lg ${
+                    camOff
+                      ? 'bg-white text-[#111827]'
+                      : 'bg-white/20 hover:bg-white/30 backdrop-blur-md text-white'
+                  }`}
+                >
+                  {camOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+                </button>
+                <span className="text-xs font-medium text-white/95">{dict.calls.camBtn}</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  disabled={!controlsEnabled}
+                  aria-label={dict.calls.micBtn}
+                  className={`w-14 h-14 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-45 shadow-lg ${
+                    micMuted
+                      ? 'bg-white text-[#EF4444]'
+                      : 'bg-white/20 hover:bg-white/30 backdrop-blur-md text-white'
+                  }`}
+                >
+                  {micMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+                </button>
+                <span className="text-xs font-medium text-white/95">{dict.calls.micBtn}</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleEndCall}
+                  aria-label={dict.calls.endBtn}
+                  className="w-14 h-14 rounded-full bg-[#EF4444] hover:bg-[#DC2626] text-white flex items-center justify-center transition-all active:scale-95 shadow-lg"
+                >
+                  <PhoneOff className="w-6 h-6" />
+                </button>
+                <span className="text-xs font-medium text-white/95">{dict.calls.endBtn}</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
                   onClick={() => {
-                    setMoreMenuOpen(false);
-                    void handleSwitchCamera();
+                    setMoreMenuOpen(true);
+                    void refreshAudioOutputs();
                   }}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 disabled:opacity-40 flex items-center gap-2 text-left font-semibold"
+                  aria-label={dict.calls.moreBtn}
+                  className="w-14 h-14 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95 shadow-lg"
                 >
-                  <SwitchCamera className="w-4 h-4 text-sky-300" />
-                  <span>Đổi camera trước/sau</span>
+                  <MoreHorizontal className="w-6 h-6" />
                 </button>
-
+                <span className="text-xs font-medium text-white/95">{dict.calls.moreBtn}</span>
+              </div>
+            </div>
+          ) : (
+            /* VOICE CALL: 3 Circular Controls + Labels Below (Loa, Kết thúc, Mic) */
+            <div className="w-full max-w-xs flex items-start justify-around gap-4">
+              <div className="flex flex-col items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleToggleFullscreen}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center gap-2 text-left font-semibold"
+                  onClick={toggleSpeakerMute}
+                  aria-label={dict.calls.speakerBtn}
+                  className={`w-14 h-14 rounded-full flex items-center justify-center transition-all active:scale-95 shadow-lg ${
+                    speakerMuted
+                      ? 'bg-white/20 hover:bg-white/30 text-white'
+                      : 'bg-white text-[#005CE6]'
+                  }`}
                 >
-                  {isFullscreen ? (
-                    <Minimize2 className="w-4 h-4 text-sky-300" />
+                  {speakerMuted ? <VolumeX className="w-6 h-6" /> : <Volume2 className="w-6 h-6" />}
+                </button>
+                <span className="text-xs font-medium text-white">{dict.calls.speakerBtn}</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleEndCall}
+                  aria-label={dict.calls.endBtn}
+                  className="w-14 h-14 rounded-full bg-[#EF4444] hover:bg-[#DC2626] text-white flex items-center justify-center transition-all active:scale-95 shadow-lg"
+                >
+                  <PhoneOff className="w-6 h-6" />
+                </button>
+                <span className="text-xs font-medium text-white">{dict.calls.endBtn}</span>
+              </div>
+
+              <div className="flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  disabled={!controlsEnabled}
+                  aria-label={dict.calls.micBtn}
+                  className={`w-14 h-14 rounded-full flex items-center justify-center transition-all active:scale-95 disabled:opacity-45 shadow-lg ${
+                    micMuted
+                      ? 'bg-white text-[#EF4444]'
+                      : 'bg-white/20 hover:bg-white/30 text-white'
+                  }`}
+                >
+                  {micMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+                </button>
+                <span className="text-xs font-medium text-white">{dict.calls.micBtn}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* VIDEO MORE OPTIONS BOTTOM SHEET (matches rounded-t-3xl dark overlay sheet with Mịn da) */}
+        {moreMenuOpen && (
+          <div
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setAudioMenuOpen(false);
+            }}
+            className="absolute inset-0 z-40 bg-black/45 flex items-end justify-center"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full rounded-t-3xl bg-[#161820]/95 backdrop-blur-2xl border-t border-white/15 px-5 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-white space-y-2 shadow-2xl"
+            >
+              <div className="w-10 h-1 rounded-full bg-white/30 mx-auto mb-3" />
+
+              {audioMenuOpen ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setAudioMenuOpen(false)}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-white/80 hover:text-white"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>{dict.calls.speakerOption}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleSpeakerMute}
+                      className={`px-3 py-1 rounded-full text-xs font-bold ${
+                        speakerMuted ? 'bg-amber-500 text-slate-950' : 'bg-white/15 text-white'
+                      }`}
+                    >
+                      {speakerMuted ? 'OFF' : 'ON'}
+                    </button>
+                  </div>
+                  {!sinkIdSupported ? (
+                    <p className="py-2 text-xs text-white/75 leading-relaxed">
+                      Trình duyệt này đang dùng thiết bị phát âm thanh mặc định của hệ thống.
+                    </p>
+                  ) : audioOutputs.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleSelectAudioOutput('default')}
+                      className="w-full px-3 py-2.5 rounded-2xl bg-white/10 flex items-center justify-between text-xs font-semibold"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Speaker className="w-4 h-4 text-sky-300" />
+                        <span>Loa mặc định hệ thống</span>
+                      </span>
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    </button>
                   ) : (
-                    <Maximize2 className="w-4 h-4 text-sky-300" />
+                    audioOutputs.map((dev, idx) => {
+                      const id = dev.deviceId || 'default';
+                      const selected = selectedAudioOutputId === id;
+                      const label = dev.label || `Loa / Tai nghe ${idx + 1}`;
+                      const isHeadset = /head|tai|airpods|bluetooth|ear/i.test(label);
+                      return (
+                        <button
+                          key={id + idx}
+                          type="button"
+                          onClick={() => void handleSelectAudioOutput(id)}
+                          className={`w-full px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left text-xs ${
+                            selected ? 'bg-white/15 font-bold' : 'hover:bg-white/10 font-medium'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            {isHeadset ? (
+                              <Headphones className="w-4 h-4 text-sky-300 shrink-0" />
+                            ) : (
+                              <Speaker className="w-4 h-4 text-sky-300 shrink-0" />
+                            )}
+                            <span className="truncate">{label}</span>
+                          </span>
+                          {selected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                        </button>
+                      );
+                    })
                   )}
-                  <span>{isFullscreen ? 'Thu nhỏ màn hình' : 'Toàn màn hình'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    setShowParticipants((v) => !v);
-                  }}
-                  className="w-full px-3 py-2 rounded-xl hover:bg-white/10 flex items-center justify-between text-left font-semibold"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Users className="w-4 h-4 text-sky-300" />
-                    <span>Người tham gia</span>
-                  </span>
-                  <span className="text-white/70 tabular-nums">{remoteParticipants.length + 1}</span>
-                </button>
-              </div>
-            )}
-
-            {/* Main 5-Control Restrained Liquid Glass Bar */}
-            <div className="tami-call-glass-bar inline-flex items-center justify-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 rounded-full">
-              {!isCaller && status === 'ringing' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleRejectIncoming}
-                    className="min-h-[48px] px-6 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-transform active:scale-95"
-                  >
-                    <PhoneOff className="w-5 h-5" />
-                    <span>Từ chối</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAcceptIncoming}
-                    className="min-h-[48px] px-6 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm inline-flex items-center gap-2 shadow-lg transition-transform active:scale-95"
-                  >
-                    <PhoneIncoming className="w-5 h-5" />
-                    <span>Chấp nhận</span>
-                  </button>
-                </>
-              ) : isTerminal ? (
-                <>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {/* Speaker Output Row */}
                   <button
                     type="button"
                     onClick={() => {
-                      onClose();
-                      void startCall(peerId, peerName, call.isVideo, call.conversationId, peerAvatar);
+                      setAudioMenuOpen(true);
+                      void refreshAudioOutputs();
                     }}
-                    className="min-h-[44px] px-5 rounded-full tami-gradient text-[#111318] font-bold text-sm inline-flex items-center gap-2 shadow-lg"
+                    className="w-full py-3 px-2 rounded-2xl hover:bg-white/10 flex items-center justify-between text-sm font-medium transition-colors"
                   >
-                    <Phone className="w-4 h-4" />
-                    <span>Gọi lại</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[44px] px-5 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 text-sm font-bold"
-                  >
-                    Đóng
-                  </button>
-                </>
-              ) : (
-                <>
-                  {/* A. Microphone */}
-                  <button
-                    type="button"
-                    onClick={toggleMic}
-                    disabled={!controlsEnabled}
-                    aria-label={micMuted ? 'Bật micro' : 'Tắt micro'}
-                    title={micMuted ? 'Bật micro' : 'Tắt micro'}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all disabled:opacity-45 shadow-md ${
-                      micMuted
-                        ? 'bg-red-500 hover:bg-red-600 text-white'
-                        : 'bg-white/16 hover:bg-white/26 text-white border border-white/20'
-                    }`}
-                  >
-                    {micMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                    <span className="inline-flex items-center gap-3">
+                      <Volume2 className="w-5 h-5 text-white/85" />
+                      <span>{dict.calls.speakerOption}</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-white/55" />
                   </button>
 
-                  {/* B. Camera */}
+                  {/* Screen Share Row */}
                   <button
                     type="button"
-                    onClick={toggleCam}
-                    disabled={!controlsEnabled}
-                    aria-label={camOff ? 'Bật camera' : 'Tắt camera'}
-                    title={camOff ? 'Bật camera' : 'Tắt camera'}
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all disabled:opacity-45 shadow-md ${
-                      camOff
-                        ? 'bg-white/12 hover:bg-white/22 text-white/75 border border-white/15'
-                        : 'bg-white/22 hover:bg-white/30 text-white border border-white/28'
-                    }`}
+                    onClick={handleToggleScreenShare}
+                    className="w-full py-3 px-2 rounded-2xl hover:bg-white/10 flex items-center justify-between text-sm font-medium transition-colors"
                   >
-                    {camOff ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
+                    <span className="inline-flex items-center gap-3">
+                      <Monitor className="w-5 h-5 text-white/85" />
+                      <span>
+                        {screenSharing ? dict.calls.stopShareScreen : dict.calls.shareScreen}
+                      </span>
+                    </span>
+                    {screenSharing && <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />}
                   </button>
 
-                  {/* C. Audio Output Switcher */}
+                  {/* Minimize Row */}
                   <button
                     type="button"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      setAudioMenuOpen((v) => !v);
-                      void refreshAudioOutputs();
+                      setIsMinimized(true);
                     }}
-                    disabled={!controlsEnabled}
-                    aria-label="Loa ngoài"
-                    title="Loa ngoài"
-                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all disabled:opacity-45 shadow-md ${
-                      speakerMuted
-                        ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                        : audioMenuOpen
-                          ? 'bg-white/30 text-white border border-white/35'
-                          : 'bg-white/16 hover:bg-white/26 text-white border border-white/20'
-                    }`}
+                    className="w-full py-3 px-2 rounded-2xl hover:bg-white/10 flex items-center justify-between text-sm font-medium transition-colors"
                   >
-                    {speakerMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                    <span className="inline-flex items-center gap-3">
+                      <Minimize2 className="w-5 h-5 text-white/85" />
+                      <span>{dict.calls.minimizeCall}</span>
+                    </span>
                   </button>
 
-                  {/* D. Minimize into Floating Widget */}
-                  <button
-                    type="button"
-                    onClick={() => setIsMinimized(true)}
-                    aria-label="Thu nhỏ cuộc gọi"
-                    title="Thu nhỏ cuộc gọi"
-                    className="w-12 h-12 rounded-full bg-white/16 hover:bg-white/26 text-white border border-white/20 flex items-center justify-center shadow-md transition-all active:scale-95"
-                  >
-                    <Minimize2 className="w-5 h-5" />
-                  </button>
+                  {/* Participants Row */}
+                  {remoteParticipants.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setShowParticipants(true);
+                      }}
+                      className="w-full py-3 px-2 rounded-2xl hover:bg-white/10 flex items-center justify-between text-sm font-medium transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-3">
+                        <Users className="w-5 h-5 text-white/85" />
+                        <span>{dict.calls.participants}</span>
+                      </span>
+                      <span className="text-xs font-bold text-white/70 tabular-nums">
+                        {remoteParticipants.length + 1}
+                      </span>
+                    </button>
+                  )}
 
-                  {/* E. End Call: Minimalist PhoneOff Icon Only */}
-                  <button
-                    type="button"
-                    onClick={handleEndCall}
-                    aria-label="Kết thúc cuộc gọi"
-                    title="Kết thúc cuộc gọi"
-                    className="w-14 h-12 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
-                  >
-                    <PhoneOff className="w-6 h-6" />
-                  </button>
-                </>
+                  {/* Skin Smoothing ("Mịn da") Beauty Toggle Row */}
+                  <div className="py-3 px-2 rounded-2xl flex items-center justify-between">
+                    <span className="inline-flex items-center gap-3 text-sm font-medium">
+                      <Sparkles className="w-5 h-5 text-amber-300" />
+                      <span>{dict.calls.beautyMode}</span>
+                    </span>
+                    <IOSToggleSwitch
+                      checked={skinSmoothing}
+                      onChange={setSkinSmoothing}
+                      ariaLabel={dict.calls.beautyMode}
+                      size="sm"
+                    />
+                  </div>
+                </div>
               )}
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

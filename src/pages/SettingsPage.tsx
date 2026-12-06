@@ -7,22 +7,18 @@ import {
   Eye,
   FileText,
   Languages,
-  Lock,
   LogIn,
   LogOut,
   MessageSquare,
   Moon,
   PhoneCall,
   Play,
-  RotateCcw,
   Shield,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Sun,
   Sunset,
-  Timer,
   User,
   UserPlus,
   Volume2,
@@ -38,55 +34,14 @@ import { PolicyModal } from '@/src/components/legal/PolicyModal';
 import type { PolicyDocumentId } from '@/src/data/policies';
 import { useTheme } from '@/src/context/ThemeContext';
 import { useLanguage } from '@/src/context/LanguageContext';
+import { SUPPORTED_LANGUAGES } from '@/src/i18n/translations';
 import { useAppState } from '@/src/context/AppStateContext';
-import { useLiquidGlass } from '@/src/context/LiquidGlassContext';
 import {
   callAudioManager,
   type IncomingRingtonePreference,
 } from '@/src/lib/audio/callAudioManager';
 import { getUserProfile } from '@/src/lib/firebase/authService';
 import type { PresencePrivacy, UserProfile } from '@/src/types/tami';
-
-interface GlassSliderRowProps {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  unit: string;
-  onChange: (val: number) => void;
-}
-
-function GlassSliderRow({ id, label, value, min, max, unit, onChange }: GlassSliderRowProps) {
-  const pct = ((value - min) / Math.max(1, max - min)) * 100;
-  return (
-    <div className="space-y-2 py-1">
-      <div className="flex items-center justify-between gap-3">
-        <label
-          htmlFor={id}
-          className="text-sm font-semibold text-[var(--tami-text-primary)] leading-snug"
-        >
-          {label}
-        </label>
-        <span className="text-xs font-bold text-[var(--tami-accent-text)] tabular-nums px-2 py-0.5 rounded-lg tami-glass-subtle shrink-0">
-          {value}
-          {unit}
-        </span>
-      </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={1}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        style={{ '--range-pct': `${pct.toFixed(1)}%` } as React.CSSProperties}
-        className="tami-range"
-      />
-    </div>
-  );
-}
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -95,6 +50,8 @@ export function SettingsPage() {
     currentUser,
     isAuthenticated,
     unreadNotificationsCount,
+    notificationPermission,
+    requestBrowserNotifications,
     navigate,
     openUserProfile,
     logoutSession,
@@ -106,13 +63,6 @@ export function SettingsPage() {
     resolveDisplayName,
     pushToast,
   } = useAppState();
-  const {
-    settings,
-    updateDockSetting,
-    updateSystemSetting,
-    resetDockSettings,
-    resetAllSettings,
-  } = useLiquidGlass();
 
   const [ringtonePref, setRingtonePref] = useState<IncomingRingtonePreference>(() =>
     callAudioManager.getIncomingPreference()
@@ -235,14 +185,19 @@ export function SettingsPage() {
     callAudioManager.previewSound(key);
   };
 
-  const handleResetDock = () => {
-    resetDockSettings();
-    pushToast(dict.settings.dockGlass.resetToast, 'success');
-  };
-
-  const handleResetAllLiquidGlass = () => {
-    resetAllSettings();
-    pushToast(dict.settings.liquidGlass.resetAllToast, 'success');
+  const handleToggleBrowserNotifications = async (next: boolean) => {
+    if (!next) {
+      pushToast(dict.settings.notificationSwitchLabel, 'info');
+      return;
+    }
+    const res = await requestBrowserNotifications();
+    if (res === 'granted') {
+      pushToast(dict.notifications.permissionEnableBtn, 'success');
+    } else if (res === 'denied') {
+      pushToast(dict.notifications.permissionPromptDesc, 'warning');
+    } else if (res === 'unsupported') {
+      pushToast(dict.calls.failedMsg, 'warning');
+    }
   };
 
   return (
@@ -264,12 +219,12 @@ export function SettingsPage() {
       {/* TamiOS 27.0 Version & Real Update Check Card */}
       <TamiOsVersionCard />
 
-      {/* Mục 1: Tài khoản & Hồ sơ cá nhân (Account) */}
+      {/* 1. Tài khoản & Hồ sơ cá nhân (Account) */}
       <GlassCard padding="md" className="space-y-4">
-        <div className="border-b border-[var(--tami-divider)] pb-2">
+        <div className="border-b border-[var(--tami-divider)] pb-2.5">
           <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
             <User className="w-4 h-4 text-[var(--tami-accent-text)]" />
-            <span>1. Tài khoản & Hồ sơ</span>
+            <span>1. {dict.settings.accountSectionTitle}</span>
           </h2>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -279,16 +234,12 @@ export function SettingsPage() {
               <p className="text-base font-bold text-[var(--tami-text-primary)] truncate">
                 {isAuthenticated
                   ? currentUser.name
-                  : language === 'vi'
-                    ? 'Tài khoản Tami Chat'
-                    : 'Tami Chat Account'}
+                  : dict.brandName}
               </p>
               <p className="text-xs text-[var(--tami-text-muted)] truncate">
                 {isAuthenticated
                   ? `@${currentUser.username}`
-                  : language === 'vi'
-                    ? 'Đăng nhập để đồng bộ hồ sơ, tin nhắn & cuộc gọi'
-                    : 'Sign in to sync profile, chats & calls'}
+                  : dict.auth.loginSubtitle}
               </p>
             </div>
           </div>
@@ -299,7 +250,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => openUserProfile(currentUser.id)}
-                  className="min-h-[40px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass)] inline-flex items-center gap-1.5 transition-colors"
+                  className="min-h-[40px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass)] inline-flex items-center gap-1.5 transition-colors"
                 >
                   <User className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
                   <span>{dict.nav.profile}</span>
@@ -307,7 +258,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={logoutSession}
-                  className="min-h-[40px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-secondary)] hover:text-red-500 inline-flex items-center gap-1.5 transition-colors"
+                  className="min-h-[40px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-secondary)] hover:text-red-500 inline-flex items-center gap-1.5 transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span>{dict.nav.logout}</span>
@@ -318,7 +269,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => navigate('login')}
-                  className="min-h-[40px] px-4 rounded-xl tami-gradient text-white text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 transition-all"
+                  className="min-h-[40px] px-4 rounded-full tami-gradient text-white text-xs font-bold inline-flex items-center gap-1.5 hover:brightness-105 transition-all"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   <span>{dict.nav.login}</span>
@@ -326,7 +277,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => navigate('register')}
-                  className="min-h-[40px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass)] inline-flex items-center gap-1.5 transition-colors"
+                  className="min-h-[40px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass)] inline-flex items-center gap-1.5 transition-colors"
                 >
                   <UserPlus className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
                   <span>{dict.auth.switchToRegister}</span>
@@ -336,17 +287,39 @@ export function SettingsPage() {
           </div>
         </div>
 
+        {/* Real-time Push / Browser Notifications Row */}
+        <div className="pt-3 border-t border-[var(--tami-divider)] flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--tami-text-primary)]">
+              {dict.settings.notificationSwitchLabel}
+            </p>
+            <p className="text-xs text-[var(--tami-text-muted)] leading-relaxed mt-0.5">
+              {notificationPermission === 'granted'
+                ? dict.common.onLabel
+                : notificationPermission === 'denied'
+                  ? dict.notifications.permissionPromptDesc
+                  : dict.notifications.permissionPromptTitle}
+            </p>
+          </div>
+          <IOSToggleSwitch
+            checked={notificationPermission === 'granted'}
+            onChange={(val) => void handleToggleBrowserNotifications(val)}
+            ariaLabel={dict.settings.notificationSwitchLabel}
+            size="md"
+          />
+        </div>
+
         <div className="pt-3 border-t border-[var(--tami-divider)] flex flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => navigate('notifications')}
-            className="min-h-[42px] px-3.5 rounded-xl tami-glass-subtle hover:bg-[var(--tami-glass)] text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-2 transition-colors"
+            className="min-h-[42px] px-4 rounded-full tami-glass-subtle hover:bg-[var(--tami-glass)] text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-2 transition-colors"
           >
             <Bell className="w-4 h-4 text-[var(--tami-accent-text)]" />
             <span>{dict.nav.notifications}</span>
             {unreadNotificationsCount > 0 && (
               <span className="min-w-[18px] h-[18px] px-1 rounded-full tami-gradient text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
-                {unreadNotificationsCount}
+                {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
               </span>
             )}
             <ChevronRight className="w-3.5 h-3.5 text-[var(--tami-text-muted)]" />
@@ -361,7 +334,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
             <Shield className="w-4 h-4 text-[var(--tami-accent-text)]" />
-            <span>2. Quyền riêng tư & Bảo mật</span>
+            <span>2. {dict.settings.privacySectionTitle}</span>
           </h2>
           <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">
             Bảo vệ danh tính cá nhân, ảnh đại diện và quyền riêng tư trong ứng dụng.
@@ -497,7 +470,7 @@ export function SettingsPage() {
                       <button
                         type="button"
                         onClick={() => void unblockUserAccount(uid)}
-                        className="min-h-[32px] px-3 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-500 text-xs font-bold shrink-0 transition-colors"
+                        className="min-h-[32px] px-3.5 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-500 text-xs font-bold shrink-0 transition-colors"
                       >
                         Bỏ chặn
                       </button>
@@ -515,7 +488,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-[var(--tami-accent-text)]" />
-            <span>3. Cài đặt tin nhắn</span>
+            <span>3. {dict.settings.chatSectionTitle}</span>
           </h2>
           <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">
             Quản lý hành vi trò chuyện, thời gian tự xóa và phương tiện tải về.
@@ -541,7 +514,7 @@ export function SettingsPage() {
                   key={opt.sec}
                   type="button"
                   onClick={() => selectDefaultDisappearing(opt.sec)}
-                  className={`min-h-[38px] px-3 rounded-xl text-xs font-bold transition-all ${
+                  className={`min-h-[38px] px-3 rounded-full text-xs font-bold transition-all ${
                     defaultDisappearingSec === opt.sec
                       ? 'tami-gradient text-white shadow-sm'
                       : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
@@ -594,10 +567,10 @@ export function SettingsPage() {
         <div>
           <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--tami-accent-text)]" />
-            <span>4. Giao diện & Hiển thị</span>
+            <span>4. {dict.settings.appearanceTitle}</span>
           </h2>
           <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">
-            Lựa chọn 3 chế độ hiển thị phù hợp: Sáng, Tối và Ban đêm bảo vệ mắt.
+            {dict.settings.appearanceDesc}
           </p>
         </div>
 
@@ -607,7 +580,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setTheme('dark')}
-            className={`min-h-[56px] p-3.5 rounded-2xl flex flex-col justify-between text-left transition-all ${
+            className={`min-h-[56px] p-3.5 rounded-3xl flex flex-col justify-between text-left transition-all ${
               theme === 'dark'
                 ? 'bg-[var(--tami-canvas-elevated)] border-2 border-amber-500 shadow-md'
                 : 'tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)]'
@@ -616,7 +589,7 @@ export function SettingsPage() {
             <div className="flex items-center justify-between w-full">
               <span className="flex items-center gap-2 text-sm font-bold text-[var(--tami-text-primary)]">
                 <Moon className={`w-4 h-4 ${theme === 'dark' ? 'text-amber-400' : ''}`} />
-                <span>Chế độ Tối</span>
+                <span>{dict.settings.darkLabel}</span>
               </span>
               {theme === 'dark' && <Check className="w-4 h-4 text-amber-500 shrink-0" />}
             </div>
@@ -629,7 +602,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setTheme('light')}
-            className={`min-h-[56px] p-3.5 rounded-2xl flex flex-col justify-between text-left transition-all ${
+            className={`min-h-[56px] p-3.5 rounded-3xl flex flex-col justify-between text-left transition-all ${
               theme === 'light'
                 ? 'bg-[var(--tami-canvas-elevated)] border-2 border-amber-500 shadow-md'
                 : 'tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)]'
@@ -638,7 +611,7 @@ export function SettingsPage() {
             <div className="flex items-center justify-between w-full">
               <span className="flex items-center gap-2 text-sm font-bold text-[var(--tami-text-primary)]">
                 <Sun className={`w-4 h-4 ${theme === 'light' ? 'text-amber-500' : ''}`} />
-                <span>Chế độ Sáng</span>
+                <span>{dict.settings.lightLabel}</span>
               </span>
               {theme === 'light' && <Check className="w-4 h-4 text-amber-500 shrink-0" />}
             </div>
@@ -651,7 +624,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setTheme('night')}
-            className={`min-h-[56px] p-3.5 rounded-2xl flex flex-col justify-between text-left transition-all ${
+            className={`min-h-[56px] p-3.5 rounded-3xl flex flex-col justify-between text-left transition-all ${
               theme === 'night'
                 ? 'bg-[var(--tami-canvas-elevated)] border-2 border-amber-500 shadow-md'
                 : 'tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)]'
@@ -660,7 +633,7 @@ export function SettingsPage() {
             <div className="flex items-center justify-between w-full">
               <span className="flex items-center gap-2 text-sm font-bold text-[var(--tami-text-primary)]">
                 <Sunset className={`w-4 h-4 ${theme === 'night' ? 'text-amber-400' : ''}`} />
-                <span>Chế độ Ban đêm</span>
+                <span>{dict.settings.nightLabel}</span>
               </span>
               {theme === 'night' && <Check className="w-4 h-4 text-amber-500 shrink-0" />}
             </div>
@@ -694,7 +667,7 @@ export function SettingsPage() {
           <div>
             <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
               <PhoneCall className="w-4 h-4 text-[var(--tami-accent-text)]" />
-              <span>5. Âm thanh & Cuộc gọi</span>
+              <span>5. {dict.settings.audioSectionTitle}</span>
             </h2>
             <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">
               Tách biệt rõ âm thanh cuộc gọi đến, nhạc chuông đổ chuông và nhạc chờ của người gọi.
@@ -707,9 +680,9 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => handleRingtoneSelect('rooftop')}
-            className={`min-h-[48px] px-4 rounded-xl text-left text-xs font-bold transition-all ${
+            className={`min-h-[52px] px-4 py-2.5 rounded-2xl text-left text-xs font-bold transition-all ${
               ringtonePref === 'rooftop'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)]'
+                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
                 : 'tami-glass-subtle text-[var(--tami-text-secondary)]'
             }`}
           >
@@ -721,9 +694,9 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => handleRingtoneSelect('classic')}
-            className={`min-h-[48px] px-4 rounded-xl text-left text-xs font-bold transition-all ${
+            className={`min-h-[52px] px-4 py-2.5 rounded-2xl text-left text-xs font-bold transition-all ${
               ringtonePref === 'classic'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)]'
+                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
                 : 'tami-glass-subtle text-[var(--tami-text-secondary)]'
             }`}
           >
@@ -749,7 +722,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => handlePreview(track.key)}
-                  className="min-h-[34px] px-3 rounded-xl tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  className="min-h-[34px] px-3.5 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
                 >
                   {playing ? <Square className="w-3.5 h-3.5 text-red-500" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{playing ? 'Dừng' : 'Nghe thử'}</span>
@@ -763,215 +736,7 @@ export function SettingsPage() {
       {/* Mục 6: Xác minh tài khoản & Doanh nghiệp (QR Tami + Kiểm duyệt) */}
       <AccountVerificationSection />
 
-      {/* Liquid Glass Dock Control Panel */}
-      <GlassCard padding="md" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
-              <SlidersHorizontal className="w-4 h-4 text-[var(--tami-accent-text)] shrink-0" />
-              <span>{dict.settings.dockGlass.title}</span>
-            </h2>
-            <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5 leading-relaxed">
-              {dict.settings.dockGlass.subtitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleResetDock}
-            className="min-h-[36px] px-3 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:border-[#FF6500] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
-            <span>{dict.settings.dockGlass.reset}</span>
-          </button>
-        </div>
-
-        <div className="space-y-3.5 pt-1">
-          <GlassSliderRow
-            id="dock-opacity-slider"
-            label={dict.settings.dockGlass.opacity}
-            value={settings.dock.opacity}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateDockSetting('opacity', val)}
-          />
-          <GlassSliderRow
-            id="dock-blur-slider"
-            label={dict.settings.dockGlass.blur}
-            value={settings.dock.blur}
-            min={0}
-            max={40}
-            unit="px"
-            onChange={(val) => updateDockSetting('blur', val)}
-          />
-          <GlassSliderRow
-            id="dock-intensity-slider"
-            label={dict.settings.dockGlass.glassIntensity}
-            value={settings.dock.glassIntensity}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateDockSetting('glassIntensity', val)}
-          />
-          <GlassSliderRow
-            id="dock-dispersion-slider"
-            label={dict.settings.dockGlass.dispersion}
-            value={settings.dock.dispersion}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateDockSetting('dispersion', val)}
-          />
-          <GlassSliderRow
-            id="dock-edge-width-slider"
-            label={dict.settings.dockGlass.edgeWidth}
-            value={settings.dock.edgeWidth}
-            min={1}
-            max={12}
-            unit="px"
-            onChange={(val) => updateDockSetting('edgeWidth', val)}
-          />
-          <GlassSliderRow
-            id="dock-lighting-slider"
-            label={dict.settings.dockGlass.lightingIntensity}
-            value={settings.dock.lightingIntensity}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateDockSetting('lightingIntensity', val)}
-          />
-        </div>
-      </GlassCard>
-
-      {/* Centralized System-wide Liquid Glass Controls + Live Preview */}
-      <GlassCard padding="md" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[var(--tami-accent-text)] shrink-0" />
-              <span>{dict.settings.liquidGlass.title}</span>
-            </h2>
-            <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5 leading-relaxed">
-              {dict.settings.liquidGlass.subtitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleResetAllLiquidGlass}
-            className="min-h-[36px] px-3 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:border-[#FF6500] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
-            <span>{dict.settings.liquidGlass.resetAll}</span>
-          </button>
-        </div>
-
-        {/* Live Glass Surface Preview */}
-        <div className="relative overflow-hidden rounded-2xl p-4 sm:p-6 border border-[var(--tami-divider)]">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 pointer-events-none opacity-80"
-            style={{
-              background:
-                'radial-gradient(circle at 15% 25%, rgba(0, 240, 255, 0.45) 0%, transparent 45%), radial-gradient(circle at 85% 75%, rgba(255, 0, 128, 0.45) 0%, transparent 50%), radial-gradient(circle at 50% 50%, rgba(255, 101, 0, 0.4) 0%, transparent 55%), radial-gradient(circle at 80% 20%, rgba(168, 85, 247, 0.35) 0%, transparent 45%)',
-            }}
-          />
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 tami-glass rounded-2xl p-4 sm:p-5">
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--tami-accent-text)]">
-                  {dict.settings.liquidGlass.previewLabel}
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold tami-glass-strong text-[#FF6500] border border-[var(--tami-glass-specular)]">
-                  {dict.settings.liquidGlass.previewBadge}
-                </span>
-              </div>
-              <p className="text-base font-bold text-[var(--tami-text-primary)]">
-                {dict.settings.liquidGlass.previewCardTitle}
-              </p>
-              <p className="text-xs text-[var(--tami-text-secondary)] leading-relaxed max-w-md">
-                {dict.settings.liquidGlass.previewCardDesc}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0 pt-2 sm:pt-0">
-              <button
-                type="button"
-                onClick={() => pushToast(dict.settings.liquidGlass.previewCardTitle, 'info')}
-                className="tami-glass-btn px-4 py-2 text-xs font-bold cursor-pointer"
-              >
-                {dict.settings.liquidGlass.previewButton}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-3.5 pt-1">
-          <GlassSliderRow
-            id="sys-opacity-slider"
-            label={dict.settings.liquidGlass.opacity}
-            value={settings.system.opacity}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateSystemSetting('opacity', val)}
-          />
-          <GlassSliderRow
-            id="sys-blur-slider"
-            label={dict.settings.liquidGlass.blur}
-            value={settings.system.blur}
-            min={0}
-            max={40}
-            unit="px"
-            onChange={(val) => updateSystemSetting('blur', val)}
-          />
-          <GlassSliderRow
-            id="sys-refraction-slider"
-            label={dict.settings.liquidGlass.refraction}
-            value={settings.system.refraction}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateSystemSetting('refraction', val)}
-          />
-          <GlassSliderRow
-            id="sys-dispersion-slider"
-            label={dict.settings.liquidGlass.dispersion}
-            value={settings.system.dispersion}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateSystemSetting('dispersion', val)}
-          />
-          <GlassSliderRow
-            id="sys-edge-width-slider"
-            label={dict.settings.liquidGlass.edgeWidth}
-            value={settings.system.edgeWidth}
-            min={1}
-            max={12}
-            unit="px"
-            onChange={(val) => updateSystemSetting('edgeWidth', val)}
-          />
-          <GlassSliderRow
-            id="sys-highlight-slider"
-            label={dict.settings.liquidGlass.highlight}
-            value={settings.system.highlight}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateSystemSetting('highlight', val)}
-          />
-          <GlassSliderRow
-            id="sys-shadow-slider"
-            label={dict.settings.liquidGlass.shadow}
-            value={settings.system.shadow}
-            min={0}
-            max={100}
-            unit="%"
-            onChange={(val) => updateSystemSetting('shadow', val)}
-          />
-        </div>
-      </GlassCard>
-
-      {/* Language Switch */}
+      {/* System-Wide Multi-Language Selector (9 Languages) */}
       <GlassCard padding="md" className="space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -985,29 +750,43 @@ export function SettingsPage() {
           <Languages className="w-5 h-5 text-[var(--tami-accent-text)] shrink-0" />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => setLanguage('vi')}
-            className={`min-h-[44px] px-4 rounded-xl text-sm font-bold transition-all ${
-              language === 'vi'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-            }`}
-          >
-            Tiếng Việt
-          </button>
-          <button
-            type="button"
-            onClick={() => setLanguage('en')}
-            className={`min-h-[44px] px-4 rounded-xl text-sm font-bold transition-all ${
-              language === 'en'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-            }`}
-          >
-            English
-          </button>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          {SUPPORTED_LANGUAGES.map((item) => {
+            const active = language === item.code;
+            return (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => {
+                  setLanguage(item.code);
+                  pushToast(`${dict.common.languageLabel}: ${item.nativeName}`, 'success');
+                }}
+                className={`min-h-[52px] px-3.5 py-2.5 rounded-2xl text-left flex items-center justify-between gap-2 transition-all ${
+                  active
+                    ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border-2 border-[#FF6500] shadow-sm'
+                    : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] border border-[var(--tami-glass-border)]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[var(--tami-text-primary)] truncate">
+                    {item.nativeName}
+                  </p>
+                  <p className="text-[10px] text-[var(--tami-text-muted)] truncate">
+                    {item.englishName}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                    active
+                      ? 'tami-gradient text-white'
+                      : 'bg-black/10 dark:bg-white/10 text-[var(--tami-text-muted)]'
+                  }`}
+                >
+                  {item.shortCode}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </GlassCard>
 
@@ -1017,7 +796,7 @@ export function SettingsPage() {
           <div>
             <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
               <FileText className="w-4 h-4 text-[var(--tami-accent-text)] shrink-0" />
-              <span>7. Điều khoản sử dụng & Chính sách quyền riêng tư</span>
+              <span>7. {dict.settings.legalSectionTitle}</span>
             </h2>
             <p className="text-xs text-[var(--tami-text-muted)] mt-1">
               Phiên bản 27.0 – Official Release · Hiệu lực 05/12/2026 · Hệ sinh thái TamiOS 27.0 · TimeSO™
@@ -1030,7 +809,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setPolicyModalTab('terms')}
-            className="min-h-[56px] p-3.5 rounded-2xl tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)] text-left flex items-center justify-between gap-3 transition-colors"
+            className="min-h-[56px] p-3.5 rounded-3xl tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)] text-left flex items-center justify-between gap-3 transition-colors"
           >
             <div className="min-w-0">
               <p className="text-sm font-bold text-[var(--tami-text-primary)]">
@@ -1046,7 +825,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setPolicyModalTab('privacy')}
-            className="min-h-[56px] p-3.5 rounded-2xl tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)] text-left flex items-center justify-between gap-3 transition-colors"
+            className="min-h-[56px] p-3.5 rounded-3xl tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)] text-left flex items-center justify-between gap-3 transition-colors"
           >
             <div className="min-w-0">
               <p className="text-sm font-bold text-[var(--tami-text-primary)]">

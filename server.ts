@@ -12,6 +12,7 @@ import { handleFilesRequest } from './lib/server/filesHandler.js';
 import { handleVerificationRequest } from './lib/server/verificationHandler.js';
 import { handleGroupsRequest } from './lib/server/groupsHandler.js';
 import { handleVersionRequest } from './lib/server/versionHandler.js';
+import { handleIpLocationRequest } from './lib/server/ipLocationHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -157,6 +158,19 @@ async function startServer() {
   app.all('/api/version', async (req, res) => {
     const result = await handleVersionRequest({
       httpMethod: req.method.toUpperCase(),
+    });
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Real client IP & geographic location lookup API for TamiOS
+  app.all('/api/ip-location', async (req, res) => {
+    const result = await handleIpLocationRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      clientIp: req.ip || req.socket?.remoteAddress || null,
     });
     for (const [k, v] of Object.entries(result.headers)) {
       res.setHeader(k, v);

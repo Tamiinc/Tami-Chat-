@@ -36,8 +36,7 @@ export function CallsPage() {
     startCall,
     navigate,
   } = useAppState();
-  const { language } = useLanguage();
-  const isVi = language === 'vi';
+  const { language, dict } = useLanguage();
 
   const [filterTab, setFilterTab] = useState<CallFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,6 +92,8 @@ export function CallsPage() {
     [callHistory]
   );
 
+  const locale = language === 'vi' ? 'vi-VN' : language;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -105,37 +106,35 @@ export function CallsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold tracking-tight text-[var(--tami-text-primary)]">
-              {isVi ? 'Cuộc gọi' : 'Calls'}
+              {dict.calls.title}
             </h1>
             <p className="text-xs text-[var(--tami-text-muted)] mt-0.5">
-              {isVi
-                ? 'Lịch sử cuộc gọi thoại & video thời gian thực trên Tami Chat'
-                : 'Real-time voice and video call history on Tami Chat'}
+              {dict.calls.subtitle}
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl tami-glass-subtle">
+          <div className="inline-flex items-center gap-1 p-1 rounded-full tami-glass-subtle">
             <button
               type="button"
               onClick={() => setFilterTab('all')}
-              className={`min-h-[34px] px-3.5 rounded-lg text-xs font-bold transition-colors ${
+              className={`min-h-[34px] px-4 rounded-full text-xs font-bold transition-all ${
                 filterTab === 'all'
                   ? 'tami-gradient text-white shadow-sm'
                   : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
               }`}
             >
-              {isVi ? `Tất cả (${callHistory.length})` : `All (${callHistory.length})`}
+              {dict.calls.filterAll} ({callHistory.length})
             </button>
             <button
               type="button"
               onClick={() => setFilterTab('missed')}
-              className={`min-h-[34px] px-3.5 rounded-lg text-xs font-bold transition-colors ${
+              className={`min-h-[34px] px-4 rounded-full text-xs font-bold transition-all ${
                 filterTab === 'missed'
                   ? 'tami-gradient text-white shadow-sm'
                   : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
               }`}
             >
-              {isVi ? `Nhỡ (${missedCount})` : `Missed (${missedCount})`}
+              {dict.calls.filterMissed} ({missedCount})
             </button>
           </div>
         </div>
@@ -143,14 +142,14 @@ export function CallsPage() {
         <div className="relative">
           <Search
             strokeWidth={TAMI_ICON_STROKE}
-            className="w-4 h-4 text-[var(--tami-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+            className="w-4 h-4 text-[var(--tami-text-muted)] absolute left-4 top-1/2 -translate-y-1/2"
           />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isVi ? 'Tìm theo tên người gọi...' : 'Search caller name...'}
-            className="w-full min-h-[40px] pl-10 pr-4 rounded-2xl tami-glass-subtle border border-[var(--tami-glass-border)] text-sm text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#A855F7]"
+            placeholder={dict.common.search}
+            className="w-full min-h-[42px] pl-11 pr-4 rounded-full tami-glass-subtle border border-[var(--tami-glass-border)] text-sm text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]/50"
           />
         </div>
       </GlassCard>
@@ -159,20 +158,18 @@ export function CallsPage() {
         <GlassCard padding="md" className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="text-sm font-bold text-[var(--tami-text-primary)]">
-              {isVi ? 'Đăng nhập để thực hiện cuộc gọi' : 'Sign in to place calls'}
+              {dict.calls.title}
             </p>
             <p className="text-xs text-[var(--tami-text-muted)]">
-              {isVi
-                ? 'Kết nối tài khoản của bạn để gọi thoại, gọi video và đồng bộ nhật ký.'
-                : 'Sign in with your account for real-time voice, video, and call history.'}
+              {dict.calls.emptyDesc}
             </p>
           </div>
           <button
             type="button"
             onClick={() => navigate('login')}
-            className="min-h-[38px] px-4 rounded-xl tami-gradient text-white text-xs font-bold shadow-sm"
+            className="min-h-[40px] px-5 rounded-full tami-gradient text-white text-xs font-bold shadow-sm"
           >
-            {isVi ? 'Đăng nhập' : 'Sign in'}
+            {dict.nav.login}
           </button>
         </GlassCard>
       )}
@@ -181,13 +178,13 @@ export function CallsPage() {
       {isAuthenticated && quickContacts.length > 0 && (
         <GlassCard padding="md" className="space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--tami-text-muted)]">
-            {isVi ? 'Gọi nhanh từ hội thoại gần đây' : 'Quick call from recent chats'}
+            {dict.chat.tabCalls}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {quickContacts.map((contact) => (
               <div
                 key={contact.conversationId}
-                className="p-2.5 rounded-2xl tami-glass-subtle border border-[var(--tami-glass-border)] flex items-center justify-between gap-2.5"
+                className="p-3 rounded-3xl tami-glass-subtle border border-[var(--tami-glass-border)] flex items-center justify-between gap-2.5"
               >
                 <button
                   type="button"
@@ -221,9 +218,9 @@ export function CallsPage() {
                         contact.avatarUrl
                       )
                     }
-                    aria-label={isVi ? `Gọi thoại cho ${contact.displayName}` : `Audio call ${contact.displayName}`}
-                    title={isVi ? 'Gọi thoại' : 'Voice call'}
-                    className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-[var(--tami-text-primary)] transition-transform active:scale-95"
+                    aria-label={dict.calls.voiceCall}
+                    title={dict.calls.voiceCall}
+                    className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-[var(--tami-text-primary)] transition-transform active:scale-95"
                   >
                     <Phone strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
                   </button>
@@ -238,9 +235,9 @@ export function CallsPage() {
                         contact.avatarUrl
                       )
                     }
-                    aria-label={isVi ? `Gọi video cho ${contact.displayName}` : `Video call ${contact.displayName}`}
-                    title={isVi ? 'Gọi video' : 'Video call'}
-                    className="w-8 h-8 rounded-xl tami-gradient text-white flex items-center justify-center shadow-sm transition-transform active:scale-95"
+                    aria-label={dict.calls.videoCall}
+                    title={dict.calls.videoCall}
+                    className="w-9 h-9 rounded-full tami-gradient text-white flex items-center justify-center shadow-sm transition-transform active:scale-95"
                   >
                     <Video strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
                   </button>
@@ -253,9 +250,9 @@ export function CallsPage() {
 
       {/* Recent Call History */}
       <GlassCard padding="none" className="overflow-hidden">
-        <div className="px-4 py-3 border-b border-[var(--tami-divider)] flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-[var(--tami-divider)] flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-[var(--tami-text-muted)]">
-            {isVi ? 'Nhật ký cuộc gọi' : 'Recent calls'}
+            {dict.calls.title}
           </span>
           <span className="text-[11px] font-semibold text-[var(--tami-text-muted)] tabular-nums">
             {filteredCalls.length}
@@ -266,19 +263,9 @@ export function CallsPage() {
           <div className="p-6">
             <EmptyState
               icon={<PhoneCall strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />}
-              title={
-                filterTab === 'missed'
-                  ? isVi
-                    ? 'Không có cuộc gọi nhỡ'
-                    : 'No missed calls'
-                  : isVi
-                    ? 'Chưa có lịch sử cuộc gọi'
-                    : 'No call history yet'
-              }
+              title={dict.calls.emptyTitle}
               description={
-                isVi
-                  ? 'Các cuộc gọi thoại và video 1–1 của bạn sẽ được đồng bộ tại đây.'
-                  : 'Your real-time 1-on-1 voice and video calls will appear here.'
+                filterTab === 'missed' ? dict.calls.emptyMissedDesc : dict.calls.emptyDesc
               }
             />
           </div>
@@ -292,20 +279,17 @@ export function CallsPage() {
               const peerAvatar = outgoing ? item.calleeAvatar : item.callerAvatar;
               const isMissed = item.status === 'missed' || item.status === 'rejected';
               const verified = peerId ? verifiedUsersMap[peerId] : undefined;
-              const timeStr = new Date(item.startedAtMs).toLocaleString(
-                isVi ? 'vi-VN' : 'en-US',
-                {
-                  day: '2-digit',
-                  month: '2-digit',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }
-              );
+              const timeStr = new Date(item.startedAtMs).toLocaleString(locale, {
+                day: '2-digit',
+                month: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit',
+              });
 
               return (
                 <div
                   key={item.id}
-                  className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--tami-glass-subtle)] transition-colors"
+                  className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--tami-glass-subtle)] transition-colors"
                 >
                   <button
                     type="button"
@@ -337,17 +321,11 @@ export function CallsPage() {
                         <span className="truncate tabular-nums">
                           {isMissed
                             ? item.status === 'rejected'
-                              ? isVi
-                                ? 'Bị từ chối'
-                                : 'Declined'
-                              : isVi
-                                ? 'Cuộc gọi nhỡ'
-                                : 'Missed'
+                              ? dict.calls.rejected
+                              : dict.calls.missed
                             : item.durationSeconds > 0
                               ? formatCallDuration(item.durationSeconds)
-                              : isVi
-                                ? 'Đã kết thúc'
-                                : 'Ended'}{' '}
+                              : dict.calls.endedMsg}{' '}
                           · {timeStr}
                         </span>
                       </p>
@@ -366,8 +344,8 @@ export function CallsPage() {
                           peerAvatar
                         )
                       }
-                      aria-label={isVi ? 'Gọi thoại lại' : 'Voice call back'}
-                      title={isVi ? 'Gọi thoại' : 'Voice call'}
+                      aria-label={dict.calls.voiceCall}
+                      title={dict.calls.voiceCall}
                       className="w-9 h-9 rounded-full tami-glass-subtle flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] transition-transform active:scale-95"
                     >
                       <Phone strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
@@ -383,8 +361,8 @@ export function CallsPage() {
                           peerAvatar
                         )
                       }
-                      aria-label={isVi ? 'Gọi video lại' : 'Video call back'}
-                      title={isVi ? 'Gọi video' : 'Video call'}
+                      aria-label={dict.calls.videoCall}
+                      title={dict.calls.videoCall}
                       className="w-9 h-9 rounded-full tami-gradient text-white flex items-center justify-center shadow-sm transition-transform active:scale-95"
                     >
                       <Video strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />

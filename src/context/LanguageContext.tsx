@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { getDictionary } from '@/src/i18n/translations';
+import { getDictionary, isSupportedLanguageCode, SUPPORTED_LANGUAGES } from '@/src/i18n/translations';
 import type { LanguageCode } from '@/src/types/tami';
 
 interface LanguageContextValue {
@@ -17,7 +17,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<LanguageCode>(() => {
     if (typeof window === 'undefined') return 'vi';
     const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
-    return saved === 'en' ? 'en' : 'vi';
+    return isSupportedLanguageCode(saved) ? saved : 'vi';
   });
 
   useEffect(() => {
@@ -26,11 +26,15 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   }, [language]);
 
   const setLanguage = (next: LanguageCode) => {
-    setLanguageState(next);
+    setLanguageState(isSupportedLanguageCode(next) ? next : 'vi');
   };
 
   const toggleLanguage = () => {
-    setLanguageState((prev) => (prev === 'vi' ? 'en' : 'vi'));
+    setLanguageState((prev) => {
+      const idx = SUPPORTED_LANGUAGES.findIndex((item) => item.code === prev);
+      const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
+      return SUPPORTED_LANGUAGES[nextIdx]?.code || 'vi';
+    });
   };
 
   const dict = getDictionary(language);

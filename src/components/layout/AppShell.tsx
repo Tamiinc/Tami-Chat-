@@ -1,8 +1,11 @@
-import React, { useRef } from 'react';
+import React, { Suspense, lazy, useRef } from 'react';
 import { LiquidGlassDock } from '@/src/components/navigation/LiquidGlassDock';
-import { CallModal } from '@/src/components/call/CallModal';
 import { useAppState } from '@/src/context/AppStateContext';
 import type { RouteId } from '@/src/types/tami';
+
+const CallModal = lazy(() =>
+  import('@/src/components/call/CallModal').then((m) => ({ default: m.CallModal }))
+);
 
 const tabOrder: RouteId[] = ['chat', 'calls', 'settings'];
 
@@ -105,7 +108,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <LiquidGlassDock />
 
       {/* Real-time LiveKit Voice/Video Call Modal */}
-      {activeCall && <CallModal call={activeCall} onClose={endCall} />}
+      {activeCall && (
+        <Suspense fallback={null}>
+          <CallModal call={activeCall} onClose={endCall} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -29,7 +29,7 @@ export function GlassCard({
 
   return (
     <div
-      className={`rounded-2xl transition-colors duration-200 ${surfaceClass} ${paddingMap[padding]} ${className}`}
+      className={`rounded-[28px] transition-colors duration-200 ${surfaceClass} ${paddingMap[padding]} ${className}`}
       {...rest}
     >
       {children}

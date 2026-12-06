@@ -65,10 +65,10 @@ export function NotificationsPage() {
           <button
             type="button"
             onClick={() => navigate('settings')}
-            className="min-h-[36px] px-3 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
+            className="min-h-[36px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5 hover:bg-[var(--tami-glass)] transition-colors"
           >
             <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            <span>{language === 'vi' ? 'Quay lại Cài đặt' : 'Back to Settings'}</span>
+            <span>{dict.common.backToSettings}</span>
           </button>
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--tami-text-primary)]">
@@ -85,7 +85,7 @@ export function NotificationsPage() {
           type="button"
           onClick={markAllNotificationsRead}
           disabled={unreadNotificationsCount === 0}
-          className="min-h-[40px] px-4 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass)] inline-flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-45 transition-all active:scale-95"
+          className="min-h-[40px] px-4 rounded-full tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass)] inline-flex items-center gap-2 whitespace-nowrap shrink-0 disabled:opacity-45 transition-all active:scale-95"
         >
           <CheckCheck strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[var(--tami-accent-text)]" />
           <span>{dict.notifications.markAllRead}</span>
@@ -93,7 +93,7 @@ export function NotificationsPage() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="inline-flex items-center gap-1 p-1 rounded-xl tami-glass-subtle overflow-x-auto max-w-full">
+      <div className="inline-flex items-center gap-1 p-1 rounded-full tami-glass-subtle overflow-x-auto max-w-full">
         {(
           [
             { id: 'all', label: dict.notifications.tabAll },
@@ -108,7 +108,7 @@ export function NotificationsPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[36px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
+              className={`min-h-[36px] px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
                 active
                   ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
                   : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'

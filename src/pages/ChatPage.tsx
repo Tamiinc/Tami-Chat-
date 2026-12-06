@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -79,12 +79,22 @@ import { LiquidPlusButton } from '@/src/components/chat/LiquidPlusButton';
 import { MyDocumentsModal } from '@/src/components/chat/MyDocumentsModal';
 import { ChatUtilityModal, type UtilityModalType } from '@/src/components/chat/ChatUtilityModal';
 import { FileFormatSvgIcon } from '@/src/components/chat/FileFormatSvgIcon';
-import { InternalFileViewer } from '@/src/components/chat/InternalFileViewer';
+import { HiddenChatPinModal, type HiddenChatPinMode } from '@/src/components/chat/HiddenChatPinModal';
 import { TamiAudioPlayer } from '@/src/components/chat/TamiAudioPlayer';
 import { TamiVideoPlayer } from '@/src/components/chat/TamiVideoPlayer';
 import { TamiStickerArtwork } from '@/src/components/chat/TamiStickerArt';
-import { ChatAiMessengerDrawer } from '@/src/components/ai/ChatAiMessengerDrawer';
 import { ImageCropModal } from '@/src/components/media/ImageCropModal';
+
+const InternalFileViewer = lazy(() =>
+  import('@/src/components/chat/InternalFileViewer').then((m) => ({
+    default: m.InternalFileViewer,
+  }))
+);
+const ChatAiMessengerDrawer = lazy(() =>
+  import('@/src/components/ai/ChatAiMessengerDrawer').then((m) => ({
+    default: m.ChatAiMessengerDrawer,
+  }))
+);
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import {
   CallOutlineSvgIcon,
@@ -969,6 +979,21 @@ function MessageMediaRenderer({
   );
 }
 
+function formatChatCallDuration(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return `${hrs}h ${remMins}m`;
+  }
+  if (mins > 0) {
+    return `${mins}m ${rem}s`;
+  }
+  return `${rem}s`;
+}
+
 export function ChatPage() {
   const {
     isAuthenticated,
@@ -997,6 +1022,13 @@ export function ChatPage() {
     removeConversationLockForMe,
     setDisappearingTimer,
     toggleHideConversation,
+    hasHiddenChatPin,
+    isHiddenFolderUnlocked,
+    setupHiddenChatPin,
+    unlockHiddenFolderWithPin,
+    lockHiddenFolder,
+    notificationPermission,
+    requestBrowserNotifications,
     deleteConversationForMe,
     removeFriendFromConversation,
     markConversationAsRead,
@@ -1020,6 +1052,12 @@ export function ChatPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showLockedSection, setShowLockedSection] = useState(false);
   const [showHiddenSection, setShowHiddenSection] = useState(false);
+  const [hiddenPinModalState, setHiddenPinModalState] = useState<{
+    open: boolean;
+    mode: HiddenChatPinMode;
+    pendingConvId?: string;
+  }>({ open: false, mode: 'unlock' });
+  const [notifBannerDismissed, setNotifBannerDismissed] = useState(false);
   const [messageInput, setMessageInput] = useState('');
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [replyTo, setReplyTo] = useState<MessageReplyRef | null>(null);
@@ -2439,13 +2477,13 @@ export function ChatPage() {
               </div>
             </div>
 
-            {/* Compact Transparent Liquid Glass Switcher: Hội thoại / Cuộc gọi */}
+            {/* Balanced Transparent Liquid Glass Switcher: Hội thoại / Cuộc gọi */}
             <div className="flex justify-center w-full">
-              <div className="relative inline-flex items-center p-[2px] gap-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.045] backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.10)] select-none max-w-full">
+              <div className="relative inline-flex items-center p-1 gap-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.045] backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.10)] select-none max-w-full">
                 <button
                   type="button"
                   onClick={() => setSidebarTab('chats')}
-                  className={`relative z-10 py-1 px-2 sm:px-2.5 rounded-full flex items-center justify-center gap-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                     sidebarTab === 'chats'
                       ? 'text-white'
                       : 'text-[#6B7280] dark:text-[#C0C6D4] hover:text-[var(--tami-text-primary)]'
@@ -2465,7 +2503,7 @@ export function ChatPage() {
                   )}
                   <MessageCircle
                     strokeWidth={TAMI_ICON_STROKE}
-                    className={`relative z-10 w-3 h-3 shrink-0 ${
+                    className={`relative z-10 w-4 h-4 shrink-0 ${
                       sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   />
@@ -2474,11 +2512,11 @@ export function ChatPage() {
                       sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   >
-                    Hội thoại
+                    {dict.chat.tabChats}
                   </span>
                   {unreadChatsCount > 0 && (
                     <span
-                      className={`relative z-10 min-w-[14px] h-[14px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center tabular-nums ${
+                      className={`relative z-10 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
                         sidebarTab === 'chats'
                           ? 'bg-black/25 text-white'
                           : 'bg-[#FF1600] text-white'
@@ -2491,7 +2529,7 @@ export function ChatPage() {
                 <button
                   type="button"
                   onClick={() => setSidebarTab('calls')}
-                  className={`relative z-10 py-1 px-2 sm:px-2.5 rounded-full flex items-center justify-center gap-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                     sidebarTab === 'calls'
                       ? 'text-white'
                       : 'text-[#6B7280] dark:text-[#C0C6D4] hover:text-[var(--tami-text-primary)]'
@@ -2511,7 +2549,7 @@ export function ChatPage() {
                   )}
                   <CallOutlineSvgIcon
                     active={sidebarTab === 'calls'}
-                    className={`relative z-10 w-3 h-3 shrink-0 ${
+                    className={`relative z-10 w-4 h-4 shrink-0 ${
                       sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   />
@@ -2520,7 +2558,7 @@ export function ChatPage() {
                       sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   >
-                    Cuộc gọi
+                    {dict.chat.tabCalls}
                   </span>
                 </button>
               </div>
@@ -2536,7 +2574,7 @@ export function ChatPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm cuộc trò chuyện..."
+                placeholder={dict.chat.searchPlaceholder}
                 className="w-full min-h-[40px] pl-10 pr-9 rounded-full bg-black/[0.05] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.09] focus:bg-white dark:focus:bg-[#1E2230] border border-black/[0.08] dark:border-white/[0.12] focus:border-[#FF6500]/70 focus:ring-2 focus:ring-[#FF6500]/25 backdrop-blur-md text-sm text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none transition-all shadow-sm"
               />
               {searchQuery && (
@@ -2550,6 +2588,35 @@ export function ChatPage() {
                 </button>
               )}
             </div>
+
+            {/* Opt-in Browser Notification Permission Banner (if default) */}
+            {isAuthenticated && notificationPermission === 'default' && !notifBannerDismissed && (
+              <div className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl bg-[#FF6500]/12 border border-[#FF6500]/25 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Bell strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[#FF6500] shrink-0" />
+                  <span className="font-semibold text-[var(--tami-text-primary)] truncate">
+                    {dict.notifications.permissionPromptTitle}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void requestBrowserNotifications()}
+                    className="px-2.5 py-1 rounded-full tami-gradient text-white text-[11px] font-bold hover:brightness-110 transition-all"
+                  >
+                    {dict.notifications.permissionEnableBtn}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotifBannerDismissed(true)}
+                    aria-label={dict.notifications.permissionLaterBtn}
+                    className="p-1 rounded-full text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
+                  >
+                    <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 pb-24">
@@ -2705,27 +2772,69 @@ export function ChatPage() {
                     />
                   ))}
 
-                  {/* Hidden Conversations Folder (Preserves all messages, toggleable) */}
+                  {/* Hidden Conversations Folder (Protected by 6-digit PIN) */}
                   {hiddenConversations.length > 0 && (
                     <div className="pt-1 space-y-1.5">
                       <button
                         type="button"
-                        onClick={() => setShowHiddenSection((v) => !v)}
+                        onClick={() => {
+                          if (showHiddenSection) {
+                            setShowHiddenSection(false);
+                            return;
+                          }
+                          if (!hasHiddenChatPin) {
+                            setHiddenPinModalState({ open: true, mode: 'create' });
+                            return;
+                          }
+                          if (!isHiddenFolderUnlocked) {
+                            setHiddenPinModalState({ open: true, mode: 'unlock' });
+                            return;
+                          }
+                          setShowHiddenSection(true);
+                        }}
                         className="w-full p-2.5 rounded-2xl flex items-center justify-between gap-2 text-left bg-black/15 dark:bg-white/[0.03] hover:bg-black/25 dark:hover:bg-white/[0.06] border border-white/[0.07] transition-colors"
                       >
                         <span className="inline-flex items-center gap-2 text-xs font-bold text-[var(--tami-text-secondary)]">
                           <EyeOff strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0" />
-                          <span>Cuộc trò chuyện đã ẩn ({hiddenConversations.length})</span>
+                          <span>
+                            {dict.chat.hiddenFolderLabel} ({hiddenConversations.length})
+                          </span>
                         </span>
-                        {showHiddenSection ? (
-                          <ChevronDown strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[var(--tami-text-muted)]" />
-                        ) : (
-                          <ChevronRight strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[var(--tami-text-muted)]" />
-                        )}
+                        <span className="inline-flex items-center gap-1.5 text-[var(--tami-text-muted)]">
+                          {hasHiddenChatPin && !isHiddenFolderUnlocked && (
+                            <Lock strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-amber-400" />
+                          )}
+                          {isHiddenFolderUnlocked && showHiddenSection ? (
+                            <ChevronDown strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                          )}
+                        </span>
                       </button>
 
-                      {(showHiddenSection || searchQuery.trim().length > 0) && (
+                      {isHiddenFolderUnlocked && (showHiddenSection || searchQuery.trim().length > 0) && (
                         <div className="space-y-2 pl-2">
+                          <div className="flex items-center justify-end gap-1.5 px-1">
+                            <button
+                              type="button"
+                              onClick={() => setHiddenPinModalState({ open: true, mode: 'change' })}
+                              className="px-2.5 py-1 rounded-full tami-glass-subtle hover:bg-white/10 text-[11px] font-semibold text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] inline-flex items-center gap-1 transition-colors"
+                            >
+                              <KeyRound strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" />
+                              <span>{dict.hiddenPin.changePinBtn}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                lockHiddenFolder();
+                                setShowHiddenSection(false);
+                              }}
+                              className="px-2.5 py-1 rounded-full tami-glass-subtle hover:bg-white/10 text-[11px] font-semibold text-amber-400 inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Lock strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" />
+                              <span>{dict.hiddenPin.lockNowBtn}</span>
+                            </button>
+                          </div>
                           {hiddenConversations.map((conv) => (
                             <ConversationPresenceRow
                               key={conv.id}
@@ -3434,7 +3543,7 @@ export function ChatPage() {
                               } transition-shadow ${
                                 msg.isDeleted
                                   ? `${bubbleRadiusClass} px-3.5 py-2 text-xs italic text-[var(--tami-text-muted)] tami-glass-subtle border border-dashed border-[var(--tami-glass-border)]`
-                                  : isSticker
+                                  : msg.callEvent || isSticker
                                     ? ''
                                     : `${bubbleRadiusClass} ${
                                         msg.mediaUrl && !msg.content && !msg.replyTo && !msg.poll
@@ -3449,6 +3558,91 @@ export function ChatPage() {
                             >
                               {msg.isDeleted ? (
                                 <p>{msg.content || '[Tin nhắn đã bị thu hồi]'}</p>
+                              ) : msg.callEvent ? (
+                                (() => {
+                                  const ev = msg.callEvent;
+                                  const isCancelled = ev.status === 'cancelled';
+                                  const isRejected = ev.status === 'rejected';
+                                  const isMissed =
+                                    ev.status === 'missed' ||
+                                    ev.status === 'failed' ||
+                                    ev.status === 'busy';
+                                  const isUnanswered = isCancelled || isRejected || isMissed;
+                                  const headerTitle = isCancelled
+                                    ? msg.isOwn
+                                      ? dict.calls.cancelled
+                                      : dict.calls.missed
+                                    : isRejected
+                                      ? dict.calls.rejected
+                                      : isMissed
+                                        ? dict.calls.missed
+                                        : msg.isOwn
+                                          ? dict.calls.outgoing
+                                          : dict.calls.incoming;
+                                  const dur = ev.durationSeconds || 0;
+                                  const typeLabel = ev.isVideo
+                                    ? dict.calls.videoCall
+                                    : dict.calls.voiceCall;
+                                  const subLabel =
+                                    dur > 0
+                                      ? `${typeLabel} · ${formatChatCallDuration(dur)}`
+                                      : typeLabel;
+
+                                  return (
+                                    <div className="min-w-[208px] max-w-[260px] rounded-2xl bg-[#222634]/95 border border-white/10 text-white shadow-[0_8px_24px_-8px_rgba(0,0,0,0.45)] overflow-hidden">
+                                      <div className="px-3.5 pt-2.5 pb-2.5">
+                                        <p className="text-[13px] font-bold leading-snug text-white">
+                                          {headerTitle}
+                                        </p>
+                                        <div className="mt-1 flex items-center gap-1.5 text-xs">
+                                          {ev.isVideo ? (
+                                            <Video
+                                              strokeWidth={TAMI_ICON_STROKE}
+                                              className={`w-3.5 h-3.5 shrink-0 ${
+                                                isUnanswered ? 'text-red-400' : 'text-sky-400'
+                                              }`}
+                                            />
+                                          ) : isUnanswered ? (
+                                            <PhoneMissed
+                                              strokeWidth={TAMI_ICON_STROKE}
+                                              className="w-3.5 h-3.5 shrink-0 text-red-400"
+                                            />
+                                          ) : msg.isOwn ? (
+                                            <PhoneOutgoing
+                                              strokeWidth={TAMI_ICON_STROKE}
+                                              className="w-3.5 h-3.5 shrink-0 text-emerald-400"
+                                            />
+                                          ) : (
+                                            <PhoneIncoming
+                                              strokeWidth={TAMI_ICON_STROKE}
+                                              className="w-3.5 h-3.5 shrink-0 text-sky-400"
+                                            />
+                                          )}
+                                          <span
+                                            className={
+                                              isUnanswered ? 'text-red-300/90' : 'text-white/75'
+                                            }
+                                          >
+                                            {subLabel}
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <div className="border-t border-white/10">
+                                        <button
+                                          type="button"
+                                          disabled={isActiveBlocked}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            triggerCall(Boolean(ev.isVideo));
+                                          }}
+                                          className="w-full py-2 px-3 text-center text-[13px] font-bold tracking-wide text-[#60A5FA] hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors disabled:opacity-45"
+                                        >
+                                          {dict.calls.callBack}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()
                               ) : (
                                 <>
                                   {msg.replyTo && (
@@ -3884,23 +4078,25 @@ export function ChatPage() {
                 )}
 
                 {/* Inline Unified AI Messenger Assistant Drawer */}
-                <ChatAiMessengerDrawer
-                  open={aiDrawerOpen}
-                  onClose={() => setAiDrawerOpen(false)}
-                  conversation={activeConversation}
-                  draftText={messageInput}
-                  onInsertIntoDraft={(inserted) => {
-                    setMessageInput(inserted);
-                    window.requestAnimationFrame(() => {
-                      if (textareaRef.current) {
-                        textareaRef.current.focus();
-                        textareaRef.current.style.height = 'auto';
-                        textareaRef.current.style.height = `${Math.min(120, textareaRef.current.scrollHeight)}px`;
-                      }
-                    });
-                  }}
-                  onToast={pushToast}
-                />
+                <Suspense fallback={null}>
+                  <ChatAiMessengerDrawer
+                    open={aiDrawerOpen}
+                    onClose={() => setAiDrawerOpen(false)}
+                    conversation={activeConversation}
+                    draftText={messageInput}
+                    onInsertIntoDraft={(inserted) => {
+                      setMessageInput(inserted);
+                      window.requestAnimationFrame(() => {
+                        if (textareaRef.current) {
+                          textareaRef.current.focus();
+                          textareaRef.current.style.height = 'auto';
+                          textareaRef.current.style.height = `${Math.min(120, textareaRef.current.scrollHeight)}px`;
+                        }
+                      });
+                    }}
+                    onToast={pushToast}
+                  />
+                </Suspense>
 
                 {/* Reply Banner */}
                 {replyTo && (
@@ -4999,15 +5195,17 @@ export function ChatPage() {
 
       {/* Internal Full-Featured File, Media & Document Viewer */}
       {viewerFile && activeConversation && (
-        <InternalFileViewer
-          msg={viewerFile.msg}
-          conversation={activeConversation}
-          preResolvedUrl={viewerFile.preResolvedUrl}
-          senderLabel={viewerFile.senderLabel}
-          getDecryptKey={getConversationE2EEKey}
-          onClose={closeDocumentPreview}
-          onForward={(targetMsg) => openForwardModal(targetMsg)}
-        />
+        <Suspense fallback={null}>
+          <InternalFileViewer
+            msg={viewerFile.msg}
+            conversation={activeConversation}
+            preResolvedUrl={viewerFile.preResolvedUrl}
+            senderLabel={viewerFile.senderLabel}
+            getDecryptKey={getConversationE2EEKey}
+            onClose={closeDocumentPreview}
+            onForward={(targetMsg) => openForwardModal(targetMsg)}
+          />
+        </Suspense>
       )}
 
       {/* Forward Message / Media / File Modal */}
@@ -5161,6 +5359,14 @@ export function ChatPage() {
                 onClick={() => {
                   const target = convContextMenu.conv;
                   setConvContextMenu(null);
+                  if (!target.isHidden && !hasHiddenChatPin) {
+                    setHiddenPinModalState({
+                      open: true,
+                      mode: 'create',
+                      pendingConvId: target.id,
+                    });
+                    return;
+                  }
                   void toggleHideConversation(target.id, !target.isHidden);
                 }}
                 className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
@@ -5172,8 +5378,8 @@ export function ChatPage() {
                 )}
                 <span>
                   {convContextMenu.conv.isHidden
-                    ? 'Hiện lại cuộc trò chuyện'
-                    : 'Ẩn cuộc trò chuyện'}
+                    ? dict.chat.menuUnhide
+                    : dict.chat.menuHide}
                 </span>
               </button>
 
@@ -5360,6 +5566,32 @@ export function ChatPage() {
           </div>
         </Modal>
       )}
+      <HiddenChatPinModal
+        open={hiddenPinModalState.open}
+        mode={hiddenPinModalState.mode}
+        onClose={() =>
+          setHiddenPinModalState((prev) => ({ ...prev, open: false, pendingConvId: undefined }))
+        }
+        onCreatePin={async (pin) => {
+          const pendingId = hiddenPinModalState.pendingConvId;
+          await setupHiddenChatPin(pin);
+          if (pendingId) {
+            await toggleHideConversation(pendingId, true);
+          } else {
+            setShowHiddenSection(true);
+          }
+        }}
+        onVerifyPin={async (pin) => {
+          const ok = await unlockHiddenFolderWithPin(pin);
+          if (ok && hiddenPinModalState.mode === 'unlock') {
+            setShowHiddenSection(true);
+          }
+          return ok;
+        }}
+        onChangePin={async (newPin) => {
+          await setupHiddenChatPin(newPin);
+        }}
+      />
     </motion.div>
   );
 }

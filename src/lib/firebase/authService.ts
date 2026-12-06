@@ -26,7 +26,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db, OperationType, handleFirestoreError } from './config';
-import type { PresencePrivacy, UserProfile } from '@/src/types/tami';
+import type { LanguageCode, PresencePrivacy, UserProfile } from '@/src/types/tami';
 
 const USERS_COLLECTION = 'users';
 const PUBLIC_PROFILES_COLLECTION = 'public_profiles';
@@ -260,7 +260,7 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
 /**
  * Maps Firebase Auth error codes to user-friendly messages in Vietnamese and English.
  */
-export function getAuthErrorMessage(code: string, language: 'vi' | 'en' = 'vi'): string {
+export function getAuthErrorMessage(code: string, language: LanguageCode = 'vi'): string {
   const isVi = language === 'vi';
   switch (code) {
     case 'auth/invalid-email':

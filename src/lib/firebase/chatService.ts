@@ -17,6 +17,7 @@ import {
 import { auth, db, OperationType, handleFirestoreError } from './config';
 import { deleteStorageObjectByPath } from './storageService';
 import { parseCloudinaryStoragePath } from './mediaService';
+import { deriveSaltedPinHash } from '@/src/lib/security/chatLock';
 import type {
   ChatConversation,
   ChatMediaType,
@@ -538,6 +539,7 @@ export async function sendFirestoreMessage(payload: SendMessagePayload): Promise
 
     let previewText = content.trim();
     if (isEncrypted) previewText = 'Tin nhắn được mã hóa đầu cuối';
+    else if (callEvent) previewText = callEvent.isVideo ? 'Cuộc gọi video' : 'Cuộc gọi thoại';
     else if (mediaType === 'sticker') previewText = 'Nhãn dán Tami';
     else if (mediaType === 'audio') previewText = 'Tin nhắn thoại';
     else if (mediaType === 'image') previewText = previewText || 'Hình ảnh';
@@ -877,5 +879,112 @@ export async function updateUserConversationPref(
     { merge: true }
   );
 }
+
+export interface HiddenChatPinConfig {
+  hasPin: boolean;
+  pinHash?: string;
+  pinSalt?: string;
+}
+
+const GUEST_HIDDEN_PIN_PREFIX = 'tami_hidden_pin_guest_';
+
+function loadGuestHiddenPin(userId: string): HiddenChatPinConfig {
+  try {
+    const raw = localStorage.getItem(`${GUEST_HIDDEN_PIN_PREFIX}${userId}`);
+    if (!raw) return { hasPin: false };
+    const parsed = JSON.parse(raw) as Partial<HiddenChatPinConfig>;
+    return {
+      hasPin: Boolean(parsed.pinHash && parsed.pinSalt),
+      pinHash: parsed.pinHash,
+      pinSalt: parsed.pinSalt,
+    };
+  } catch {
+    return { hasPin: false };
+  }
+}
+
+export function subscribeHiddenChatPinConfig(
+  userId: string,
+  onConfig: (config: HiddenChatPinConfig) => void
+): Unsubscribe {
+  if (!userId || userId.startsWith('user-')) {
+    onConfig(userId ? loadGuestHiddenPin(userId) : { hasPin: false });
+    return () => {};
+  }
+  const ref = doc(db, 'users', userId, 'private_settings', CONVERSATION_PREFS_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onConfig({ hasPin: false });
+        return;
+      }
+      const data = snap.data();
+      onConfig({
+        hasPin: Boolean(data?.hiddenPinHash && data?.hiddenPinSalt),
+        pinHash: typeof data?.hiddenPinHash === 'string' ? data.hiddenPinHash : undefined,
+        pinSalt: typeof data?.hiddenPinSalt === 'string' ? data.hiddenPinSalt : undefined,
+      });
+    },
+    () => {
+      onConfig({ hasPin: false });
+    }
+  );
+}
+
+export async function saveHiddenChatPin(
+  userId: string,
+  pin: string
+): Promise<HiddenChatPinConfig> {
+  if (!/^\d{6}$/.test(pin.trim())) {
+    throw new Error('Mã PIN phải gồm đúng 6 chữ số.');
+  }
+  const { pinHash, pinSalt } = await deriveSaltedPinHash(pin.trim());
+  const next: HiddenChatPinConfig = {
+    hasPin: true,
+    pinHash,
+    pinSalt,
+  };
+
+  if (!userId || userId.startsWith('user-')) {
+    try {
+      localStorage.setItem(`${GUEST_HIDDEN_PIN_PREFIX}${userId || 'guest'}`, JSON.stringify(next));
+    } catch {}
+    return next;
+  }
+
+  await auth.authStateReady();
+  const effectiveUid = auth.currentUser?.uid || userId;
+  const ref = doc(db, 'users', effectiveUid, 'private_settings', CONVERSATION_PREFS_DOC_ID);
+  await setDoc(
+    ref,
+    {
+      hiddenPinHash: pinHash,
+      hiddenPinSalt: pinSalt,
+      hiddenPinAlgorithm: 'PBKDF2-SHA256',
+      hiddenPinUpdatedAtMs: Date.now(),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  return next;
+}
+
+export async function verifyHiddenChatPin(
+  pin: string,
+  config: HiddenChatPinConfig | null | undefined
+): Promise<boolean> {
+  if (!/^\d{6}$/.test(pin.trim())) return false;
+  if (!config?.hasPin || !config.pinHash || !config.pinSalt) return false;
+  const { pinHash } = await deriveSaltedPinHash(pin.trim(), config.pinSalt);
+  if (pinHash.length !== config.pinHash.length) return false;
+  let diff = 0;
+  for (let i = 0; i < pinHash.length; i++) {
+    diff |= pinHash.charCodeAt(i) ^ config.pinHash.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 
 

@@ -36,8 +36,8 @@ function DockSvgIcon({
 }) {
   return (
     <svg
-      width="16"
-      height="16"
+      width="18"
+      height="18"
       viewBox="0 0 24 24"
       fill="none"
       stroke={active ? '#FFFFFF' : 'currentColor'}
@@ -88,7 +88,6 @@ export function LiquidGlassDock() {
   const [isLensActive, setIsLensActive] = useState(false);
   const [dragHoverTab, setDragHoverTab] = useState<DockTabId | null>(null);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-  const [isScrolledDown, setIsScrolledDown] = useState(false);
 
   const [dockWebGLReady, setDockWebGLReady] = useState(true);
   const [pillWebGLReady, setPillWebGLReady] = useState(true);
@@ -105,8 +104,6 @@ export function LiquidGlassDock() {
   const navigateRef = useRef(navigate);
   routeRef.current = route;
   navigateRef.current = navigate;
-
-  const isBarCompact = isScrolledDown;
 
   const dragRef = useRef({
     active: false,
@@ -136,31 +133,6 @@ export function LiquidGlassDock() {
     rafId: null as number | null,
     lastTime: 0,
   });
-
-  // Scroll listener: collapses the bottom dock on scrolled pages
-  useEffect(() => {
-    let lastScrollY = window.scrollY;
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      if (currentScrollY <= 40) {
-        setIsScrolledDown(false);
-      } else if (currentScrollY > 64 && currentScrollY >= lastScrollY) {
-        setIsScrolledDown(true);
-      } else if (lastScrollY - currentScrollY > 28) {
-        setIsScrolledDown(false);
-      }
-      lastScrollY = currentScrollY;
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  // Sync scroll state cleanly when switching tabs
-  useEffect(() => {
-    if (window.scrollY <= 36) {
-      setIsScrolledDown(false);
-    }
-  }, [route]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -438,7 +410,7 @@ export function LiquidGlassDock() {
       updateTargetForTab(activeDockTab, !hasPositionedRef.current, hasPositionedRef.current);
       hasPositionedRef.current = true;
     }
-  }, [activeDockTab, isBarCompact, updateTargetForTab]);
+  }, [activeDockTab, updateTargetForTab]);
 
   useEffect(() => {
     const dockEl = dockRef.current;
@@ -744,8 +716,8 @@ export function LiquidGlassDock() {
           onPointerUp={(e) => finishInteraction(e, false)}
           onPointerCancel={(e) => finishInteraction(e, true)}
           className={`liquid-dock-shell ${dockWebGLReady ? 'dock-webgl-active' : 'dock-webgl-fallback'} ${
-            isBarCompact ? 'dock-compact' : ''
-          } ${isHeld ? 'dock-held' : ''} ${isDragging ? 'dock-dragging' : ''}`}
+            isHeld ? 'dock-held' : ''
+          } ${isDragging ? 'dock-dragging' : ''}`}
         >
           {/* Base Dock Shell WebGL Optical Glass */}
           <div className="dock-webgl-clip" aria-hidden="true">
@@ -753,7 +725,7 @@ export function LiquidGlassDock() {
               isDark={isDark}
               variant="shell"
               pointer={dockPointer}
-              triggerKey={`${route}-${isBarCompact}`}
+              triggerKey={route}
               onWebGLReadyChange={setDockWebGLReady}
             />
           </div>
@@ -780,7 +752,7 @@ export function LiquidGlassDock() {
                 isDark={isDark}
                 variant="pill"
                 pointer={dockPointer}
-                triggerKey={`${route}-${isBarCompact}`}
+                triggerKey={route}
                 onWebGLReadyChange={setPillWebGLReady}
               />
             </div>

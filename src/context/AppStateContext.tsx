@@ -33,6 +33,10 @@ import {
   setConversationBubbleStyle,
   subscribeUserConversationPrefs,
   updateUserConversationPref,
+  subscribeHiddenChatPinConfig,
+  saveHiddenChatPin,
+  verifyHiddenChatPin,
+  type HiddenChatPinConfig,
   type SendMessagePayload,
 } from '@/src/lib/firebase/chatService';
 import {
@@ -274,6 +278,13 @@ interface AppStateContextValue {
   removeFriendFromConversation: (targetUid: string, targetName?: string) => Promise<void>;
   markConversationAsRead: (conversationId: string) => Promise<void>;
   toggleMuteConversation: (conversationId: string, muted?: boolean) => Promise<void>;
+  hasHiddenChatPin: boolean;
+  isHiddenFolderUnlocked: boolean;
+  setupHiddenChatPin: (pin: string) => Promise<void>;
+  unlockHiddenFolderWithPin: (pin: string) => Promise<boolean>;
+  lockHiddenFolder: () => void;
+  notificationPermission: 'default' | 'granted' | 'denied' | 'unsupported';
+  requestBrowserNotifications: () => Promise<'default' | 'granted' | 'denied' | 'unsupported'>;
   notifications: NotificationItem[];
   unreadNotificationsCount: number;
   unreadChatsCount: number;
@@ -344,13 +355,60 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [conversationPrefs, setConversationPrefs] = useState<Record<string, UserConversationPref>>({});
   const conversationPrefsRef = useRef<Record<string, UserConversationPref>>({});
   conversationPrefsRef.current = conversationPrefs;
+  const [hiddenChatPinConfig, setHiddenChatPinConfig] = useState<HiddenChatPinConfig>({ hasPin: false });
+  const [isHiddenFolderUnlocked, setIsHiddenFolderUnlocked] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState<
+    'default' | 'granted' | 'denied' | 'unsupported'
+  >(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
   const [isChatThreadOpen, setIsChatThreadOpen] = useState(false);
+
+  const routeRef = useRef<RouteId>(route);
+  routeRef.current = route;
+  const activeConversationIdRef = useRef<string>(activeConversationId);
+  activeConversationIdRef.current = activeConversationId;
+  const dictRef = useRef(dict);
+  dictRef.current = dict;
+  const convHydratedOnceRef = useRef(false);
+  const lastConvNotifiedStampRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     if (route !== 'chat') {
       setIsChatThreadOpen(false);
     }
   }, [route]);
+
+  const requestBrowserNotifications = useCallback(async (): Promise<
+    'default' | 'granted' | 'denied' | 'unsupported'
+  > => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      return 'unsupported';
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setNotificationPermission(result);
+      return result;
+    } catch {
+      const current = Notification.permission;
+      setNotificationPermission(current);
+      return current;
+    }
+  }, []);
+
+  // Attempt permission request on app entry when still 'default'
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      return;
+    }
+    setNotificationPermission(Notification.permission);
+    if (Notification.permission === 'default') {
+      void requestBrowserNotifications();
+    }
+  }, [requestBrowserNotifications]);
 
   // Initialize Firestore connection check and Firebase Auth listener (non-blocking UI hydration)
   useEffect(() => {
@@ -428,6 +486,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setUnlockedLockedChatIds([]);
         setActiveMessagesMap({});
         setConversationPrefs({});
+        setHiddenChatPinConfig({ hasPin: false });
+        setIsHiddenFolderUnlocked(false);
         setIsAuthLoading(false);
       }
     });
@@ -493,6 +553,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const unsubBlockedBy = subscribeBlockedByOthersIds(currentUser.id, setBlockedByUserIds);
     const unsubAliases = subscribeContactAliases(currentUser.id, setContactAliases);
     const unsubConvPrefs = subscribeUserConversationPrefs(currentUser.id, setConversationPrefs);
+    const unsubHiddenPin = subscribeHiddenChatPinConfig(currentUser.id, setHiddenChatPinConfig);
     const unsubCommunities = subscribeCommunities(currentUser.id, (list) => {
       if (list.length > 0) {
         setCommunities(list);
@@ -525,6 +586,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       unsubBlockedBy();
       unsubAliases();
       unsubConvPrefs();
+      unsubHiddenPin();
       unsubCommunities();
       unsubVerified();
     };
@@ -596,8 +658,67 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // Real-time Firestore conversations, incoming calls, and call history
   useEffect(() => {
     if (!isAuthenticated || !currentUser.id) return;
+    convHydratedOnceRef.current = false;
+    lastConvNotifiedStampRef.current = {};
+
+    const dispatchIncomingMessageNotification = async (conv: ChatConversation) => {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission !== 'granted') return;
+      const pref = conversationPrefsRef.current[conv.id];
+      if (pref?.muted || pref?.hidden) return;
+      const viewingThisChat =
+        document.visibilityState === 'visible' &&
+        routeRef.current === 'chat' &&
+        activeConversationIdRef.current === conv.id;
+      if (viewingThisChat) return;
+
+      const title = `${dictRef.current.notifications.newMessagePrefix} ${conv.participantName}`;
+      const body = conv.lastMessage || '...';
+      const options: NotificationOptions = {
+        body,
+        icon: conv.participantAvatar || '/pwa-192x192.png',
+        tag: `tami-msg-${conv.id}`,
+      };
+      try {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && typeof reg.showNotification === 'function') {
+            await reg.showNotification(title, options);
+            return;
+          }
+        }
+        const n = new Notification(title, options);
+        n.onclick = () => {
+          window.focus();
+          setActiveConversationId(conv.id);
+          setIsChatThreadOpen(true);
+          navigate('chat');
+          n.close();
+        };
+      } catch {
+        // Ignore platform notification restriction
+      }
+    };
 
     const unsubChats = subscribeUserConversations(currentUser.id, (list) => {
+      if (!convHydratedOnceRef.current) {
+        convHydratedOnceRef.current = true;
+        for (const c of list) {
+          lastConvNotifiedStampRef.current[c.id] = c.updatedAtMs || 0;
+        }
+      } else {
+        for (const c of list) {
+          const prevStamp = lastConvNotifiedStampRef.current[c.id] || 0;
+          const nextStamp = c.updatedAtMs || 0;
+          if (nextStamp > prevStamp) {
+            lastConvNotifiedStampRef.current[c.id] = nextStamp;
+            if (c.unreadCount > 0) {
+              void dispatchIncomingMessageNotification(c);
+            }
+          }
+        }
+      }
+
       if (list.length > 0) {
         setConversations(list);
         setActiveConversationId((prev) =>
@@ -2266,6 +2387,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const setupHiddenChatPin = async (pin: string) => {
+    const next = await saveHiddenChatPin(currentUser.id, pin);
+    setHiddenChatPinConfig(next);
+    setIsHiddenFolderUnlocked(true);
+    pushToast(dict.hiddenPin.createSuccess, 'success');
+  };
+
+  const unlockHiddenFolderWithPin = async (pin: string): Promise<boolean> => {
+    const ok = await verifyHiddenChatPin(pin, hiddenChatPinConfig);
+    if (ok) {
+      setIsHiddenFolderUnlocked(true);
+      pushToast(dict.hiddenPin.unlockSuccess, 'success');
+    }
+    return ok;
+  };
+
+  const lockHiddenFolder = () => {
+    setIsHiddenFolderUnlocked(false);
+  };
+
   const toggleReaction = async (conversationId: string, messageId: string, emoji: string) => {
     if (!isAuthenticated || conversationId.startsWith('conv-')) return;
     await toggleMessageReaction(conversationId, messageId, currentUser.id, emoji);
@@ -2449,6 +2590,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         removeFriendFromConversation,
         markConversationAsRead,
         toggleMuteConversation,
+        hasHiddenChatPin: hiddenChatPinConfig.hasPin,
+        isHiddenFolderUnlocked,
+        setupHiddenChatPin,
+        unlockHiddenFolderWithPin,
+        lockHiddenFolder,
+        notificationPermission,
+        requestBrowserNotifications,
         notifications,
         unreadNotificationsCount,
         unreadChatsCount,
