@@ -423,10 +423,10 @@ html:not(.dark) .tami-ambient-orb-2 {
 
 .liquid-dock-shell {
   position: relative;
-  /* Width: target 75–80% of screen width, max 420px on phone, centered horizontally */
-  width: min(420px, 78vw);
-  max-width: 420px;
-  height: 54px;
+  /* Compact horizontal pill: snug around 3 tabs, generous side margins */
+  width: min(226px, 60vw);
+  max-width: 240px;
+  height: 52px;
   border-radius: 9999px;
   padding: 4px;
   display: inline-flex;
@@ -457,21 +457,23 @@ html:not(.dark) .tami-ambient-orb-2 {
 
 @media (min-width: 640px) {
   .liquid-dock-shell {
-    width: min(420px, 76vw);
-    height: 56px;
+    width: min(240px, 58vw);
+    max-width: 240px;
+    height: 54px;
   }
 }
 
 @media (min-width: 1024px) {
   .tami-bottom-bar-wrap.is-chat-desktop .liquid-dock-shell {
-    width: min(320px, 85%);
+    width: min(228px, 66%);
+    max-width: 228px;
   }
 }
 
 /* Scroll Auto-Collapse on sub-pages: shrink width and height cleanly */
 .liquid-dock-shell.dock-compact {
-  width: min(240px, 60vw);
-  height: 44px;
+  width: min(168px, 44vw);
+  height: 42px;
   padding: 3px;
   border-radius: 9999px;
 }

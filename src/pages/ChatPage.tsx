@@ -2441,11 +2441,11 @@ export function ChatPage() {
 
             {/* Compact Transparent Liquid Glass Switcher: Hội thoại / Cuộc gọi */}
             <div className="flex justify-center w-full">
-              <div className="relative inline-flex items-center p-1 gap-1 rounded-full bg-black/[0.04] dark:bg-white/[0.045] backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.10)] select-none max-w-full">
+              <div className="relative inline-flex items-center p-[3px] gap-0.5 rounded-full bg-black/[0.04] dark:bg-white/[0.045] backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.10)] select-none max-w-full">
                 <button
                   type="button"
                   onClick={() => setSidebarTab('chats')}
-                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  className={`relative z-10 py-1 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1 text-[11.5px] font-bold transition-colors whitespace-nowrap ${
                     sidebarTab === 'chats'
                       ? 'text-white'
                       : 'text-[#6B7280] dark:text-[#C0C6D4] hover:text-[var(--tami-text-primary)]'
@@ -2465,7 +2465,7 @@ export function ChatPage() {
                   )}
                   <MessageCircle
                     strokeWidth={TAMI_ICON_STROKE}
-                    className={`relative z-10 w-4 h-4 shrink-0 ${
+                    className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
                       sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   />
@@ -2478,7 +2478,7 @@ export function ChatPage() {
                   </span>
                   {unreadChatsCount > 0 && (
                     <span
-                      className={`relative z-10 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
+                      className={`relative z-10 min-w-[15px] h-[15px] px-1 rounded-full text-[9.5px] font-bold inline-flex items-center justify-center tabular-nums ${
                         sidebarTab === 'chats'
                           ? 'bg-black/25 text-white'
                           : 'bg-[#FF1600] text-white'
@@ -2491,7 +2491,7 @@ export function ChatPage() {
                 <button
                   type="button"
                   onClick={() => setSidebarTab('calls')}
-                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  className={`relative z-10 py-1 px-2.5 sm:px-3 rounded-full flex items-center justify-center gap-1 text-[11.5px] font-bold transition-colors whitespace-nowrap ${
                     sidebarTab === 'calls'
                       ? 'text-white'
                       : 'text-[#6B7280] dark:text-[#C0C6D4] hover:text-[var(--tami-text-primary)]'
@@ -2511,7 +2511,7 @@ export function ChatPage() {
                   )}
                   <CallOutlineSvgIcon
                     active={sidebarTab === 'calls'}
-                    className={`relative z-10 w-4 h-4 shrink-0 ${
+                    className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
                       sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   />

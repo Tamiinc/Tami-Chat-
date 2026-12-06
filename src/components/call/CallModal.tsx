@@ -1305,7 +1305,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
             )}
 
             {/* Main 5-Control Restrained Liquid Glass Bar */}
-            <div className="tami-call-glass-bar inline-flex items-center justify-center gap-2.5 sm:gap-3.5 px-3.5 sm:px-4 py-2.5 rounded-full">
+            <div className="tami-call-glass-bar inline-flex items-center justify-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-2 rounded-full">
               {!isCaller && status === 'ringing' ? (
                 <>
                   <button
