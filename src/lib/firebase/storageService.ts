@@ -35,7 +35,7 @@ const MID_TRANSFER_STALL_MS = 45_000;
 const WATCHDOG_POLL_MS = 3_000;
 
 export const CHAT_FILE_ACCEPT_ATTR =
-  '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.json,.md,image/*,video/*,audio/*';
+  '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.json,.md,.xml,image/*,video/*,audio/*';
 
 export const ALLOWED_CHAT_EXTENSIONS = new Set([
   'pdf',
@@ -52,6 +52,7 @@ export const ALLOWED_CHAT_EXTENSIONS = new Set([
   '7z',
   'json',
   'md',
+  'xml',
   'png',
   'jpg',
   'jpeg',
@@ -121,6 +122,7 @@ const EXTENSION_TO_MIME: Record<string, string> = {
   '7z': 'application/x-7z-compressed',
   json: 'application/json',
   md: 'text/markdown',
+  xml: 'application/xml',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -212,7 +214,15 @@ export function getFileCategoryMeta(
   if (ext === 'csv' || mime.includes('csv')) {
     return { label: 'CSV', badgeClass: 'bg-teal-500/20 text-teal-400 border-teal-500/35', category: 'csv' };
   }
-  if (ext === 'txt' || ext === 'md' || ext === 'json' || mime.startsWith('text/')) {
+  if (
+    ext === 'txt' ||
+    ext === 'md' ||
+    ext === 'json' ||
+    ext === 'xml' ||
+    mime.startsWith('text/') ||
+    mime === 'application/json' ||
+    mime === 'application/xml'
+  ) {
     return { label: (ext || 'TXT').toUpperCase(), badgeClass: 'bg-slate-500/20 text-slate-300 border-slate-400/35', category: 'text' };
   }
   if (mime.startsWith('image/')) {

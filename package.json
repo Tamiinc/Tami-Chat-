@@ -30,6 +30,7 @@
     "mammoth": "^1.13.0",
     "motion": "^12.23.24",
     "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",

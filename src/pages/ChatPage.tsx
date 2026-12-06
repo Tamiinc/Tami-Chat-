@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Ban,
   BarChart3,
+  Bell,
+  BellOff,
   Check,
   CheckCheck,
   ChevronDown,
@@ -11,6 +13,7 @@ import {
   Clock,
   Download,
   Eye,
+  EyeOff,
   FileText,
   Film,
   Forward,
@@ -19,6 +22,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Lock,
+  Maximize2,
   MessageCircle,
   MessageSquare,
   Mic,
@@ -46,8 +50,10 @@ import {
   Sticker,
   Timer,
   Trash2,
+  Undo2,
   Unlock,
   UserCheck,
+  UserMinus,
   Users,
   Video,
   FolderOpen,
@@ -73,11 +79,15 @@ import { LiquidPlusButton } from '@/src/components/chat/LiquidPlusButton';
 import { MyDocumentsModal } from '@/src/components/chat/MyDocumentsModal';
 import { ChatUtilityModal, type UtilityModalType } from '@/src/components/chat/ChatUtilityModal';
 import { FileFormatSvgIcon } from '@/src/components/chat/FileFormatSvgIcon';
+import { InternalFileViewer } from '@/src/components/chat/InternalFileViewer';
+import { TamiAudioPlayer } from '@/src/components/chat/TamiAudioPlayer';
+import { TamiVideoPlayer } from '@/src/components/chat/TamiVideoPlayer';
 import { TamiStickerArtwork } from '@/src/components/chat/TamiStickerArt';
 import { ChatAiMessengerDrawer } from '@/src/components/ai/ChatAiMessengerDrawer';
 import { ImageCropModal } from '@/src/components/media/ImageCropModal';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import {
+  CallOutlineSvgIcon,
   PresenceSvgBadge,
   TAMI_ICON_STROKE,
   VerifiedGradientBadge,
@@ -157,18 +167,6 @@ interface PendingAttachment {
   error?: string;
   uploadHandle?: ManagedUploadHandle;
   cancelFn?: () => void;
-}
-
-function isPreviewableChatFile(fileName?: string | null, mimeType?: string | null): boolean {
-  const meta = getFileCategoryMeta(fileName, mimeType);
-  return (
-    meta.category === 'pdf' ||
-    meta.category === 'text' ||
-    meta.category === 'csv' ||
-    meta.category === 'image' ||
-    meta.category === 'video' ||
-    meta.category === 'audio'
-  );
 }
 
 function formatSec(sec: number): string {
@@ -251,6 +249,7 @@ function ConversationPresenceRow({
   isLocked,
   isBlocked,
   onSelect,
+  onLongPress,
 }: {
   conv: ChatConversation;
   currentUid: string;
@@ -258,6 +257,13 @@ function ConversationPresenceRow({
   isLocked?: boolean;
   isBlocked?: boolean;
   onSelect: () => void;
+  onLongPress?: (
+    conv: ChatConversation,
+    displayName: string,
+    peerUid: string,
+    clientX: number,
+    clientY: number
+  ) => void;
 }) {
   const { verifiedUsersMap, followingIds, isUserBlocked, resolveDisplayName } = useAppState();
   const peerUid = !conv.isGroup
@@ -279,6 +285,20 @@ function ConversationPresenceRow({
     presencePrivacy: 'everyone',
   });
 
+  const holdTimerRef = useRef<number | null>(null);
+  const holdOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressFiredRef = useRef(false);
+
+  const clearRowHold = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    holdOriginRef.current = null;
+  };
+
+  useEffect(() => clearRowHold, []);
+
   useEffect(() => {
     if (!peerUid) return;
     return subscribeUserPresence(peerUid, setPresence, {
@@ -291,8 +311,53 @@ function ConversationPresenceRow({
   return (
     <button
       type="button"
-      onClick={onSelect}
-      className={`w-full p-3 rounded-2xl flex items-center gap-3 text-left transition-all duration-200 active:scale-[0.985] min-h-[66px] backdrop-blur-xl border ${
+      onClick={() => {
+        if (longPressFiredRef.current) {
+          longPressFiredRef.current = false;
+          return;
+        }
+        onSelect();
+      }}
+      onContextMenu={(e) => {
+        if (!onLongPress) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onLongPress(conv, displayName, peerUid, e.clientX, e.clientY);
+      }}
+      onTouchStart={(e) => {
+        if (!onLongPress || e.touches.length !== 1) return;
+        const touch = e.touches[0];
+        holdOriginRef.current = { x: touch.clientX, y: touch.clientY };
+        longPressFiredRef.current = false;
+        clearRowHold();
+        holdOriginRef.current = { x: touch.clientX, y: touch.clientY };
+        const cx = touch.clientX;
+        const cy = touch.clientY;
+        holdTimerRef.current = window.setTimeout(() => {
+          holdTimerRef.current = null;
+          longPressFiredRef.current = true;
+          if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(12);
+          }
+          onLongPress(conv, displayName, peerUid, cx, cy);
+        }, 420);
+      }}
+      onTouchMove={(e) => {
+        if (!holdOriginRef.current || e.touches.length !== 1) return;
+        const dx = Math.abs(e.touches[0].clientX - holdOriginRef.current.x);
+        const dy = Math.abs(e.touches[0].clientY - holdOriginRef.current.y);
+        if (dx > 10 || dy > 10) {
+          clearRowHold();
+        }
+      }}
+      onTouchEnd={() => {
+        clearRowHold();
+      }}
+      onTouchCancel={() => {
+        clearRowHold();
+        longPressFiredRef.current = false;
+      }}
+      className={`w-full p-3 rounded-2xl flex items-center gap-3 text-left transition-all duration-200 active:scale-[0.985] min-h-[66px] backdrop-blur-xl border select-none touch-manipulation ${
         isSelected
           ? 'bg-gradient-to-r from-[#FF1600]/20 via-[#FF6500]/15 to-[#181B24]/90 border-[#FF6500]/45 shadow-[0_4px_16px_rgba(255,22,0,0.18)]'
           : 'bg-[#181B24]/75 hover:bg-[#1E2230]/90 border-white/[0.06] hover:border-white/15 shadow-sm'
@@ -326,6 +391,13 @@ function ConversationPresenceRow({
             {Boolean(conv.disappearingSeconds && conv.disappearingSeconds > 0 && !isBlocked) && (
               <Timer strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3 text-[#FFB300] shrink-0" />
             )}
+            {conv.isMuted && (
+              <BellOff
+                strokeWidth={TAMI_ICON_STROKE}
+                className="w-3 h-3 text-[var(--tami-text-muted)] shrink-0"
+                aria-label="Đã tắt thông báo"
+              />
+            )}
           </span>
           <span className="text-[11px] text-[var(--tami-text-muted)] tabular-nums shrink-0 font-medium">
             {isBlocked ? '' : conv.lastMessageAt}
@@ -336,7 +408,13 @@ function ConversationPresenceRow({
             {isBlocked ? 'Đoạn chat đã khóa · Nhấn để xác thực' : conv.lastMessage}
           </p>
           {conv.unreadCount > 0 && (
-            <span className="min-w-[19px] h-[19px] px-1.5 rounded-full bg-gradient-to-r from-[#FF1600] to-[#FF6500] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums shrink-0 shadow-sm">
+            <span
+              className={`min-w-[19px] h-[19px] px-1.5 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums shrink-0 shadow-sm ${
+                conv.isMuted
+                  ? 'bg-white/15 text-[var(--tami-text-secondary)]'
+                  : 'bg-gradient-to-r from-[#FF1600] to-[#FF6500] text-white'
+              }`}
+            >
               {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
             </span>
           )}
@@ -349,7 +427,6 @@ function ConversationPresenceRow({
 function MessageMediaRenderer({
   msg,
   conversation,
-  onPreviewImage,
   onPreviewDocument,
   onForward,
   senderLabel,
@@ -357,7 +434,6 @@ function MessageMediaRenderer({
 }: {
   msg: ChatMessage;
   conversation: ChatConversation;
-  onPreviewImage: (url: string, name?: string) => void;
   onPreviewDocument: (msg: ChatMessage, resolvedUrl?: string) => void;
   onForward?: (msg: ChatMessage) => void;
   senderLabel?: string;
@@ -383,14 +459,14 @@ function MessageMediaRenderer({
   const [downloadError, setDownloadError] = useState('');
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [imageBroken, setImageBroken] = useState(false);
-  const [videoBroken, setVideoBroken] = useState(false);
+  const [inlineVideoPlaying, setInlineVideoPlaying] = useState(false);
 
   useEffect(() => {
     let revokedUrl: string | null = null;
     let cancelled = false;
 
     setImageBroken(false);
-    setVideoBroken(false);
+    setInlineVideoPlaying(false);
     setPosterUrl(null);
 
     async function resolveMedia() {
@@ -477,7 +553,8 @@ function MessageMediaRenderer({
     decryptAttempt,
   ]);
 
-  const handleAuthorizedDownload = async () => {
+  const handleAuthorizedDownload = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     if (isDownloading) return;
     setDownloadError('');
 
@@ -538,7 +615,7 @@ function MessageMediaRenderer({
 
   if (replacingProgress) {
     return (
-      <div className="px-3 py-2.5 rounded-xl bg-black/20 border border-[#FF6500]/35 min-w-[210px] space-y-1.5">
+      <div className="px-3 py-2.5 rounded-2xl bg-black/25 border border-[#FF6500]/35 min-w-[210px] space-y-1.5">
         <div className="flex items-center gap-2 text-xs font-semibold text-[#FFB300]">
           <TamiGradientSpinner size={14} />
           <span className="truncate">
@@ -561,7 +638,7 @@ function MessageMediaRenderer({
 
   if (decryptError) {
     return (
-      <div className="px-3 py-2 rounded-xl bg-black/15 text-xs text-[var(--tami-text-muted)] inline-flex items-center gap-2">
+      <div className="px-3 py-2 rounded-2xl bg-black/20 text-xs text-[var(--tami-text-muted)] inline-flex items-center gap-2">
         <Lock strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0" />
         <span>Không thể tải hoặc giải mã tệp đính kèm.</span>
         <button
@@ -578,7 +655,7 @@ function MessageMediaRenderer({
 
   if (!resolvedUrl) {
     return (
-      <div className="px-3 py-2 rounded-xl bg-black/15 text-xs text-[var(--tami-text-muted)] inline-flex items-center gap-2">
+      <div className="px-3 py-2 rounded-2xl bg-black/20 text-xs text-[var(--tami-text-muted)] inline-flex items-center gap-2">
         <TamiGradientSpinner size={14} />
         <span>
           {msg.isEncrypted
@@ -594,7 +671,6 @@ function MessageMediaRenderer({
   const hasUpdatedBadge = Boolean(msg.isFileUpdated || versionCount > 1);
   const fileMeta = getFileCategoryMeta(msg.mediaName, msg.mediaMimeType);
   const canForwardMsg = Boolean(onForward && !msg.id.startsWith('temp-') && !msg.isDeleted);
-  const canPreviewDoc = isPreviewableChatFile(msg.mediaName, msg.mediaMimeType);
   const resolvedDuration =
     typeof msg.audioDuration === 'number' && msg.audioDuration > 0
       ? msg.audioDuration
@@ -642,24 +718,24 @@ function MessageMediaRenderer({
 
   if (msg.mediaType === 'image') {
     return (
-      <div className="space-y-1 max-w-[260px] sm:max-w-[320px]">
+      <div className="space-y-1 max-w-[260px] sm:max-w-[340px]">
         {imageBroken ? (
-          <div className="w-full px-4 py-6 rounded-xl bg-black/20 border border-white/10 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-[var(--tami-text-muted)]">
+          <div className="w-full px-4 py-6 rounded-2xl bg-black/20 border border-white/10 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-[var(--tami-text-muted)]">
             <ImageIcon strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5 opacity-70" />
             <span>Ảnh không còn tồn tại hoặc không thể tải</span>
           </div>
         ) : (
           <button
             type="button"
-            onClick={() => onPreviewImage(resolvedUrl, msg.mediaName)}
-            className="block rounded-xl overflow-hidden w-full focus:outline-none"
+            onClick={() => onPreviewDocument(msg, resolvedUrl)}
+            className="block rounded-2xl overflow-hidden focus:outline-none group/img"
           >
             <img
               src={resolvedUrl}
               alt={msg.mediaName || 'Ảnh đính kèm'}
               referrerPolicy="no-referrer"
               onError={() => setImageBroken(true)}
-              className="w-full max-h-72 object-cover rounded-xl"
+              className="w-auto h-auto max-w-full max-h-[340px] object-contain rounded-2xl transition-transform duration-200 group-hover/img:scale-[1.01]"
             />
           </button>
         )}
@@ -670,79 +746,114 @@ function MessageMediaRenderer({
 
   if (msg.mediaType === 'video') {
     return (
-      <div className="space-y-1.5 max-w-[300px] sm:max-w-[360px]">
-        {videoBroken ? (
-          <div className="w-full px-4 py-6 rounded-xl bg-black/25 border border-white/10 flex flex-col items-center justify-center gap-2 text-center text-xs text-[var(--tami-text-muted)]">
-            <Film strokeWidth={TAMI_ICON_STROKE} className="w-6 h-6 opacity-75" />
-            <span>Không thể phát video trực tiếp.</span>
-            <button
-              type="button"
-              onClick={() => setDecryptAttempt((n) => n + 1)}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-[var(--tami-accent-text)] inline-flex items-center gap-1"
-            >
-              <RotateCcw strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" />
-              <span>Tải lại video</span>
-            </button>
-          </div>
-        ) : (
-          <video
-            src={resolvedUrl}
-            poster={posterUrl || undefined}
-            controls
-            playsInline
-            preload="metadata"
-            onError={() => setVideoBroken(true)}
-            className="w-full max-h-72 rounded-xl bg-black"
-          />
-        )}
-
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="min-w-0 flex items-center gap-1.5 text-[11px] text-[var(--tami-text-muted)] tabular-nums truncate">
-            <Film strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0 text-[#FF6500]" />
-            <span className="truncate font-semibold text-[var(--tami-text-secondary)]">
-              {msg.mediaName || 'Video'}
-            </span>
-            {resolvedDuration > 0 && <span>· {formatSec(resolvedDuration)}</span>}
-            {msg.mediaSize ? <span>· {formatFileSize(msg.mediaSize)}</span> : null}
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => onPreviewDocument(msg, resolvedUrl)}
-              title="Phát lớn trong trình xem"
-              aria-label="Phát lớn trong trình xem"
-              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)]"
-            >
-              <Eye strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={isDownloading}
-              onClick={() => void handleAuthorizedDownload()}
-              title="Tải video về máy"
-              aria-label="Tải video về máy"
-              className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)] disabled:opacity-50"
-            >
-              {isDownloading ? (
-                <TamiGradientSpinner size={13} />
-              ) : (
-                <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-              )}
-            </button>
-            {canForwardMsg && (
+      <div className="space-y-1.5 w-[250px] sm:w-[320px] max-w-full">
+        {inlineVideoPlaying ? (
+          <div className="space-y-1.5">
+            <TamiVideoPlayer
+              src={resolvedUrl}
+              poster={posterUrl}
+              title={msg.mediaName || 'Video'}
+              initialDurationSec={resolvedDuration}
+              autoPlay
+              maxHeightClass="max-h-[320px]"
+              onRetrySource={() => setDecryptAttempt((n) => n + 1)}
+            />
+            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-[var(--tami-text-muted)]">
               <button
                 type="button"
-                onClick={() => onForward?.(msg)}
-                title="Chuyển tiếp video"
-                aria-label="Chuyển tiếp video"
-                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)]"
+                onClick={() => onPreviewDocument(msg, resolvedUrl)}
+                className="inline-flex items-center gap-1 font-semibold hover:text-[var(--tami-accent-text)]"
               >
-                <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                <Maximize2 strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                <span>Mở trình xem</span>
               </button>
-            )}
+              <button
+                type="button"
+                disabled={isDownloading}
+                onClick={(e) => void handleAuthorizedDownload(e)}
+                className="inline-flex items-center gap-1 font-semibold hover:text-[var(--tami-text-primary)] disabled:opacity-50"
+              >
+                {isDownloading ? (
+                  <TamiGradientSpinner size={12} />
+                ) : (
+                  <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                )}
+                <span>Tải về</span>
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-[#0D0F16] border border-white/12 shadow-lg group/vid">
+            {posterUrl ? (
+              <img
+                src={posterUrl}
+                alt={msg.mediaName || 'Video'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <video
+                src={`${resolvedUrl}#t=0.4`}
+                preload="metadata"
+                muted
+                playsInline
+                className="w-full h-full object-cover pointer-events-none"
+              />
+            )}
+
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/20" />
+
+            <button
+              type="button"
+              onClick={() => setInlineVideoPlaying(true)}
+              aria-label="Phát video"
+              className="absolute inset-0 m-auto w-13 h-13 rounded-full tami-accent-gradient text-white shadow-[0_8px_28px_rgba(255,60,0,0.45)] flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+            >
+              <Play strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5 fill-white ml-0.5" />
+            </button>
+
+            <div className="absolute top-2 right-2 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreviewDocument(msg, resolvedUrl);
+                }}
+                title="Mở toàn trình xem video"
+                aria-label="Mở toàn trình xem video"
+                className="w-7 h-7 rounded-lg bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center border border-white/15"
+              >
+                <Maximize2 strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={isDownloading}
+                onClick={(e) => void handleAuthorizedDownload(e)}
+                title="Tải video về máy"
+                aria-label="Tải video về máy"
+                className="w-7 h-7 rounded-lg bg-black/55 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center border border-white/15 disabled:opacity-50"
+              >
+                {isDownloading ? (
+                  <TamiGradientSpinner size={12} />
+                ) : (
+                  <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            <div className="absolute inset-x-0 bottom-0 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-white/90 pointer-events-none">
+              <div className="min-w-0 flex items-center gap-1.5 truncate">
+                <Film strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-[#FF6500] shrink-0" />
+                <span className="truncate font-semibold">{msg.mediaName || 'Video'}</span>
+              </div>
+              <span className="tabular-nums text-[10px] font-bold text-white/80 shrink-0">
+                {resolvedDuration > 0 ? formatSec(resolvedDuration) : ''}
+                {resolvedDuration > 0 && msg.mediaSize ? ' · ' : ''}
+                {msg.mediaSize ? formatFileSize(msg.mediaSize) : ''}
+              </span>
+            </div>
+          </div>
+        )}
         {downloadError && (
           <p className="text-[10px] font-semibold text-red-400 px-1">{downloadError}</p>
         )}
@@ -752,66 +863,22 @@ function MessageMediaRenderer({
   }
 
   if (msg.mediaType === 'audio') {
-    const hasAudioFileMeta = Boolean(msg.mediaName && !msg.mediaName.startsWith('voice-note-'));
     return (
-      <div className="space-y-1.5 min-w-[220px] max-w-[300px] sm:max-w-[330px]">
-        {hasAudioFileMeta && (
-          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-black/20 border border-white/10">
-            <FileFormatSvgIcon
-              fileName={msg.mediaName}
-              mimeType={msg.mediaMimeType || 'audio/mpeg'}
-              size={34}
-            />
-            <div className="min-w-0 flex-1">
-              <p
-                className="text-xs font-bold text-[var(--tami-text-primary)] line-clamp-2 break-words [overflow-wrap:anywhere]"
-                title={msg.mediaName}
-              >
-                {msg.mediaName}
-              </p>
-              <p className="text-[10px] text-[var(--tami-text-muted)] tabular-nums">
-                {fileMeta.label}
-                {msg.mediaSize ? ` · ${formatFileSize(msg.mediaSize)}` : ''}
-                {resolvedDuration > 0 ? ` · ${formatSec(resolvedDuration)}` : ''}
-              </p>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handleAuthorizedDownload()}
-                disabled={isDownloading}
-                title="Tải âm thanh"
-                aria-label="Tải âm thanh"
-                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)] disabled:opacity-50"
-              >
-                {isDownloading ? (
-                  <TamiGradientSpinner size={13} />
-                ) : (
-                  <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                )}
-              </button>
-              {canForwardMsg && (
-                <button
-                  type="button"
-                  onClick={() => onForward?.(msg)}
-                  title="Chuyển tiếp"
-                  aria-label="Chuyển tiếp"
-                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)]"
-                >
-                  <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <audio src={resolvedUrl} controls className="w-full h-9" />
-          {!hasAudioFileMeta && resolvedDuration > 0 && (
-            <span className="text-[11px] tabular-nums text-[var(--tami-text-muted)] shrink-0">
-              {formatSec(resolvedDuration)}
-            </span>
-          )}
-        </div>
+      <div className="space-y-1.5 max-w-full">
+        <TamiAudioPlayer
+          variant="bubble"
+          src={resolvedUrl}
+          title={msg.mediaName}
+          artist={senderLabel}
+          mimeType={msg.mediaMimeType || 'audio/mpeg'}
+          fileSize={msg.mediaSize}
+          initialDurationSec={resolvedDuration}
+          onDownload={() => void handleAuthorizedDownload()}
+          isDownloading={isDownloading}
+          onForward={canForwardMsg ? () => onForward?.(msg) : undefined}
+          onOpenViewer={() => onPreviewDocument(msg, resolvedUrl)}
+          onRetrySource={() => setDecryptAttempt((n) => n + 1)}
+        />
         {isDownloading && downloadProgress !== null && (
           <div className="w-full h-1 rounded-full bg-black/25 overflow-hidden">
             <div
@@ -828,94 +895,74 @@ function MessageMediaRenderer({
     );
   }
 
+  // Standalone Square Rounded File Card (no outer list container)
   return (
-    <div className="w-full max-w-[300px] sm:max-w-[335px] space-y-1.5 overflow-hidden">
-      <div className="w-full flex items-center gap-2.5 p-2.5 rounded-xl bg-black/15 dark:bg-white/[0.08] border border-white/10">
-        <button
-          type="button"
-          onClick={() => {
-            if (canPreviewDoc) {
-              onPreviewDocument(msg, resolvedUrl);
-            } else {
-              void handleAuthorizedDownload();
-            }
-          }}
-          className="flex items-center gap-2.5 min-w-0 flex-1 text-left hover:opacity-90 transition-opacity"
-        >
+    <div className="space-y-1.5">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onPreviewDocument(msg, resolvedUrl)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onPreviewDocument(msg, resolvedUrl);
+          }
+        }}
+        className="w-[176px] sm:w-[196px] aspect-square rounded-2xl p-3.5 bg-[#181C28]/88 hover:bg-[#202536]/95 border border-white/12 flex flex-col justify-between text-left transition-all shadow-md cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6500]/60"
+      >
+        <div className="flex items-start justify-between gap-2">
           <FileFormatSvgIcon
             fileName={msg.mediaName}
             mimeType={msg.mediaMimeType}
-            size={40}
+            size={44}
           />
-          <div className="min-w-0 flex-1">
-            <p
-              className="text-xs font-bold text-[var(--tami-text-primary)] line-clamp-2 break-words [overflow-wrap:anywhere] leading-snug"
-              title={msg.mediaName || 'Tệp đính kèm'}
-            >
-              {msg.mediaName || 'Tệp đính kèm'}
-            </p>
-            <p className="text-[10px] text-[var(--tami-text-muted)] tabular-nums truncate mt-0.5">
-              <span className="font-bold text-[var(--tami-text-secondary)]">{fileMeta.label}</span>
-              {' · '}
-              {formatFileSize(msg.mediaSize)}
-              {isDownloading && downloadProgress !== null
-                ? ` · Đang tải ${downloadProgress}%`
-                : msg.createdAt
-                  ? ` · ${msg.createdAt}`
-                  : ''}
-            </p>
-          </div>
-        </button>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {canPreviewDoc && (
-            <button
-              type="button"
-              onClick={() => onPreviewDocument(msg, resolvedUrl)}
-              title="Xem trước tệp"
-              aria-label="Xem trước tệp"
-              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)]"
-            >
-              <Eye strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            </button>
-          )}
           <button
             type="button"
-            onClick={() => void handleAuthorizedDownload()}
+            onClick={(e) => void handleAuthorizedDownload(e)}
             disabled={isDownloading}
             title="Tải tệp xuống"
             aria-label="Tải tệp xuống"
-            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)] disabled:opacity-50"
+            className="w-8 h-8 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/80 hover:text-white transition-colors disabled:opacity-50 shrink-0"
           >
             {isDownloading ? (
-              <TamiGradientSpinner size={15} />
+              <TamiGradientSpinner size={14} />
             ) : (
               <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
             )}
           </button>
-          {canForwardMsg && (
-            <button
-              type="button"
-              onClick={() => onForward?.(msg)}
-              title="Chuyển tiếp tệp"
-              aria-label="Chuyển tiếp tệp"
-              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--tami-text-secondary)]"
-            >
-              <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            </button>
+        </div>
+
+        <div className="min-w-0 space-y-1">
+          <p
+            className="text-xs font-bold text-white line-clamp-2 break-words [overflow-wrap:anywhere] leading-snug"
+            title={msg.mediaName || 'Tệp đính kèm'}
+          >
+            {msg.mediaName || 'Tệp đính kèm'}
+          </p>
+          <p className="text-[11px] text-white/65 tabular-nums truncate">
+            <span className="font-bold text-white/85">{fileMeta.label}</span>
+            {' · '}
+            {formatFileSize(msg.mediaSize)}
+          </p>
+          {isDownloading && downloadProgress !== null ? (
+            <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className="h-full tami-gradient transition-[width] duration-150"
+                style={{ width: `${downloadProgress}%` }}
+              />
+            </div>
+          ) : (
+            <p className="text-[10px] font-semibold text-[#FFB300]/90">
+              Nhấn để xem trước
+            </p>
           )}
         </div>
       </div>
-      {isDownloading && downloadProgress !== null && (
-        <div className="w-full h-1 rounded-full bg-black/25 overflow-hidden">
-          <div
-            className="h-full tami-gradient transition-[width] duration-150"
-            style={{ width: `${downloadProgress}%` }}
-          />
-        </div>
-      )}
+
       {downloadError && (
-        <p className="text-[10px] font-semibold text-red-400 px-1">{downloadError}</p>
+        <p className="text-[10px] font-semibold text-red-400 px-1 max-w-[196px]">
+          {downloadError}
+        </p>
       )}
       {versionFooter}
     </div>
@@ -949,11 +996,19 @@ export function ChatPage() {
     lockConversationForMe,
     removeConversationLockForMe,
     setDisappearingTimer,
+    toggleHideConversation,
+    deleteConversationForMe,
+    removeFriendFromConversation,
+    markConversationAsRead,
+    toggleMuteConversation,
     openUserProfile,
     currentUser,
     verifiedUsersMap,
     followingIds,
+    blockedUserIds,
     isUserBlocked,
+    blockUserAccount,
+    unblockUserAccount,
     resolveDisplayName,
     startCall,
     pushToast,
@@ -964,6 +1019,7 @@ export function ChatPage() {
   const [sidebarTab, setSidebarTab] = useState<'chats' | 'calls'>('chats');
   const [searchQuery, setSearchQuery] = useState('');
   const [showLockedSection, setShowLockedSection] = useState(false);
+  const [showHiddenSection, setShowHiddenSection] = useState(false);
   const [messageInput, setMessageInput] = useState('');
   const [mobileShowThread, setMobileShowThread] = useState(false);
   const [replyTo, setReplyTo] = useState<MessageReplyRef | null>(null);
@@ -1055,9 +1111,32 @@ export function ChatPage() {
   const [pickerTab, setPickerTab] = useState<'emoji' | 'sticker' | 'fav' | 'recent'>('sticker');
   const [favoriteStickers, setFavoriteStickers] = useState<string[]>(() => getFavoriteStickerIds());
   const [recentStickers, setRecentStickers] = useState<string[]>(() => getRecentStickerIds());
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; name?: string } | null>(null);
   const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(null);
   const [reactionDetailMsgId, setReactionDetailMsgId] = useState<string | null>(null);
+  const [contextMenuTarget, setContextMenuTarget] = useState<{
+    msg: ChatMessage;
+    senderResolvedName: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [convContextMenu, setConvContextMenu] = useState<{
+    conv: ChatConversation;
+    displayName: string;
+    peerUid: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [convConfirmAction, setConvConfirmAction] = useState<{
+    type: 'delete_conversation' | 'remove_friend' | 'block_user';
+    conv: ChatConversation;
+    displayName: string;
+    peerUid: string;
+  } | null>(null);
+  const [convActionBusy, setConvActionBusy] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [replacingSentState, setReplacingSentState] = useState<{
     messageId: string;
@@ -1072,16 +1151,12 @@ export function ChatPage() {
   const [forwardSearch, setForwardSearch] = useState('');
   const [isForwarding, setIsForwarding] = useState(false);
 
-  // Document & Video Preview Modal State
-  const [docPreviewState, setDocPreviewState] = useState<{
+  // Internal Full File Viewer State
+  const [viewerFile, setViewerFile] = useState<{
     msg: ChatMessage;
-    loading: boolean;
-    error: string;
-    blobUrl: string | null;
-    textContent: string | null;
-    kind: 'pdf' | 'text' | 'video' | 'audio' | 'image' | 'binary';
+    preResolvedUrl?: string;
+    senderLabel?: string;
   } | null>(null);
-  const docPreviewBlobRef = useRef<string | null>(null);
 
   // Voice Recorder state
   const [recordingState, setRecordingState] = useState<'idle' | 'recording' | 'preview'>('idle');
@@ -1225,18 +1300,28 @@ export function ChatPage() {
     };
   }, [searchQuery, isAuthenticated, currentUser.id, conversations]);
 
+  const visibleFilteredConversations = useMemo(
+    () => filteredConversations.filter((c) => !c.isHidden),
+    [filteredConversations]
+  );
+
+  const hiddenConversations = useMemo(
+    () => filteredConversations.filter((c) => Boolean(c.isHidden)),
+    [filteredConversations]
+  );
+
   const lockedConversations = useMemo(
-    () => filteredConversations.filter((c) => isConversationLocked(c)),
-    [filteredConversations, isConversationLocked]
+    () => visibleFilteredConversations.filter((c) => isConversationLocked(c)),
+    [visibleFilteredConversations, isConversationLocked]
   );
 
   const regularConversations = useMemo(
-    () => filteredConversations.filter((c) => !isConversationLocked(c)),
-    [filteredConversations, isConversationLocked]
+    () => visibleFilteredConversations.filter((c) => !isConversationLocked(c)),
+    [visibleFilteredConversations, isConversationLocked]
   );
 
   const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeConversationId) ?? conversations[0] ?? null,
+    () => conversations.find((c) => c.id === activeConversationId) ?? conversations.find((c) => !c.isHidden) ?? null,
     [conversations, activeConversationId]
   );
 
@@ -1452,6 +1537,8 @@ export function ChatPage() {
     setReplyTo(null);
     setReactionDetailMsgId(null);
     setOpenReactionMsgId(null);
+    setContextMenuTarget(null);
+    setViewerFile(null);
     if (isConversationAccessBlocked(conv)) {
       setLockModalState({
         open: true,
@@ -1479,9 +1566,9 @@ export function ChatPage() {
   useEffect(() => {
     return () => {
       setIsChatThreadOpen(false);
-      if (docPreviewBlobRef.current) {
-        URL.revokeObjectURL(docPreviewBlobRef.current);
-        docPreviewBlobRef.current = null;
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
       }
     };
   }, [setIsChatThreadOpen]);
@@ -1532,123 +1619,124 @@ export function ChatPage() {
   }, []);
 
   const closeDocumentPreview = () => {
-    if (docPreviewBlobRef.current) {
-      URL.revokeObjectURL(docPreviewBlobRef.current);
-      docPreviewBlobRef.current = null;
-    }
-    setDocPreviewState(null);
+    setViewerFile(null);
   };
 
-  const openDocumentPreview = async (msg: ChatMessage, preResolvedUrl?: string) => {
-    if (!activeConversation || !msg.mediaUrl) return;
-    if (docPreviewBlobRef.current) {
-      URL.revokeObjectURL(docPreviewBlobRef.current);
-      docPreviewBlobRef.current = null;
-    }
+  useEffect(() => {
+    if (!contextMenuTarget && !convContextMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenuTarget(null);
+        setConvContextMenu(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [contextMenuTarget, convContextMenu]);
 
-    const meta = getFileCategoryMeta(msg.mediaName, msg.mediaMimeType);
-    const kind: 'pdf' | 'text' | 'video' | 'audio' | 'image' | 'binary' =
-      msg.mediaType === 'video' || meta.category === 'video'
-        ? 'video'
-        : msg.mediaType === 'audio' || meta.category === 'audio'
-          ? 'audio'
-          : msg.mediaType === 'image' || meta.category === 'image'
-            ? 'image'
-            : meta.category === 'pdf'
-              ? 'pdf'
-              : meta.category === 'text' || meta.category === 'csv'
-                ? 'text'
-                : 'binary';
+  const openConvContextMenu = (
+    conv: ChatConversation,
+    displayName: string,
+    peerUid: string,
+    clientX: number,
+    clientY: number
+  ) => {
+    const menuWidth = 248;
+    const menuHeight = conv.isGroup ? 236 : 336;
+    const clampedX = Math.min(
+      window.innerWidth - menuWidth - 12,
+      Math.max(12, clientX - menuWidth / 2)
+    );
+    const clampedY = Math.min(
+      window.innerHeight - menuHeight - 16,
+      Math.max(16, clientY - 28)
+    );
+    setConvContextMenu({ conv, displayName, peerUid, x: clampedX, y: clampedY });
+  };
 
-    setDocPreviewState({
-      msg,
-      loading: true,
-      error: '',
-      blobUrl: null,
-      textContent: null,
-      kind,
-    });
-
+  const handleConfirmConvAction = async () => {
+    if (!convConfirmAction || convActionBusy) return;
+    setConvActionBusy(true);
     try {
-      if (activeConversation.id.startsWith('conv-') && preResolvedUrl) {
-        setDocPreviewState({
-          msg,
-          loading: false,
-          error: '',
-          blobUrl: preResolvedUrl,
-          textContent: null,
-          kind,
-        });
-        return;
+      const { type, conv, displayName, peerUid } = convConfirmAction;
+      if (type === 'delete_conversation') {
+        await deleteConversationForMe(conv.id);
+        if (activeConversation?.id === conv.id) {
+          setMobileShowThread(false);
+        }
+      } else if (type === 'remove_friend' && peerUid) {
+        await removeFriendFromConversation(peerUid, displayName);
+      } else if (type === 'block_user' && peerUid) {
+        await blockUserAccount(peerUid, displayName);
       }
-
-      if ((kind === 'video' || kind === 'audio' || kind === 'image') && !msg.isEncrypted) {
-        const signedUrl =
-          preResolvedUrl && !preResolvedUrl.includes('/authenticated/')
-            ? preResolvedUrl
-            : (
-                await fetchAuthorizedChatMediaUrl({
-                  conversationId: activeConversation.id,
-                  messageId: msg.id,
-                })
-              ).url;
-        setDocPreviewState({
-          msg,
-          loading: false,
-          error: '',
-          blobUrl: signedUrl,
-          textContent: null,
-          kind,
-        });
-        return;
-      }
-
-      const key =
-        msg.isEncrypted && msg.mediaIv ? await getConversationE2EEKey(activeConversation) : null;
-      const { blob } = await fetchAuthorizedChatFileBlob({
-        conversationId: activeConversation.id,
-        messageId: msg.id,
-        fileName: msg.mediaName,
-        mimeType: msg.mediaMimeType,
-        isEncrypted: msg.isEncrypted,
-        mediaIv: msg.mediaIv,
-        decryptKey: key,
-      });
-
-      if (kind === 'text') {
-        const rawText = await blob.slice(0, 512 * 1024).text();
-        setDocPreviewState({
-          msg,
-          loading: false,
-          error: '',
-          blobUrl: null,
-          textContent: rawText,
-          kind,
-        });
-        return;
-      }
-
-      const objUrl = URL.createObjectURL(blob);
-      docPreviewBlobRef.current = objUrl;
-      setDocPreviewState({
-        msg,
-        loading: false,
-        error: '',
-        blobUrl: objUrl,
-        textContent: null,
-        kind,
-      });
-    } catch (err: any) {
-      setDocPreviewState((prev) =>
-        prev
-          ? {
-              ...prev,
-              loading: false,
-              error: err?.message || 'Không thể tải bản xem trước của tệp.',
-            }
-          : null
-      );
+      setConvConfirmAction(null);
+    } finally {
+      setConvActionBusy(false);
     }
+  };
+
+  const openDocumentPreview = (msg: ChatMessage, preResolvedUrl?: string, senderLabel?: string) => {
+    if (!activeConversation || !msg.mediaUrl) return;
+    setViewerFile({ msg, preResolvedUrl, senderLabel });
+  };
+
+  const buildReplyRef = (msg: ChatMessage, senderResolvedName: string): MessageReplyRef => {
+    const mediaLabel =
+      msg.mediaName
+        ? `Tệp: ${msg.mediaName}`
+        : msg.mediaType === 'image'
+          ? '[Hình ảnh]'
+          : msg.mediaType === 'video'
+            ? '[Video]'
+            : msg.mediaType === 'audio'
+              ? '[Âm thanh]'
+              : msg.mediaType === 'sticker'
+                ? '[Nhãn dán]'
+                : '[Tin nhắn]';
+    return {
+      id: msg.id,
+      senderName: senderResolvedName,
+      content: msg.content?.trim() || mediaLabel,
+      ...(msg.mediaType ? { mediaType: msg.mediaType } : {}),
+      ...(msg.mediaName ? { mediaName: msg.mediaName } : {}),
+    };
+  };
+
+  const scrollToMessageId = (targetId: string) => {
+    if (!targetId) return;
+    const el = document.getElementById(`msg-${targetId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMsgId(targetId);
+      window.setTimeout(() => {
+        setHighlightedMsgId((prev) => (prev === targetId ? null : prev));
+      }, 1700);
+    } else {
+      pushToast('Không tìm thấy tin nhắn gốc trong lịch sử đã tải.', 'info');
+    }
+  };
+
+  const openLongPressMenu = (
+    msg: ChatMessage,
+    senderResolvedName: string,
+    clientX: number,
+    clientY: number
+  ) => {
+    if (msg.isDeleted || msg.isSystemNotice) return;
+    const menuWidth = 236;
+    const menuHeight = 330;
+    const clampedX = Math.min(window.innerWidth - menuWidth - 12, Math.max(12, clientX - menuWidth / 2));
+    const clampedY = Math.min(window.innerHeight - menuHeight - 16, Math.max(16, clientY - 36));
+    setOpenReactionMsgId(null);
+    setContextMenuTarget({ msg, senderResolvedName, x: clampedX, y: clampedY });
+  };
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
   };
 
   const openForwardModal = (msg: ChatMessage) => {
@@ -2351,50 +2439,91 @@ export function ChatPage() {
               </div>
             </div>
 
-            {/* Pill Switcher: Hội thoại / Cuộc gọi */}
-            <div className="relative p-1 rounded-full bg-black/10 dark:bg-white/[0.06] backdrop-blur-md border border-black/5 dark:border-white/10 grid grid-cols-2 gap-1 select-none">
-              <motion.div
-                className="absolute top-1 bottom-1 rounded-full bg-gradient-to-r from-[#FF1600] via-[#FF6500] to-[#FFB300] shadow-[0_2px_8px_rgba(255,22,0,0.35)]"
-                initial={false}
-                animate={{
-                  left: sidebarTab === 'chats' ? '4px' : 'calc(50% + 2px)',
-                  width: 'calc(50% - 6px)',
-                }}
-                transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-              />
-              <button
-                type="button"
-                onClick={() => setSidebarTab('chats')}
-                className={`relative z-10 py-1.5 px-3 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors ${
-                  sidebarTab === 'chats'
-                    ? 'text-white'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                <MessageCircle strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0" />
-                <span>Hội thoại</span>
-                {unreadChatsCount > 0 && (
+            {/* Compact Transparent Liquid Glass Switcher: Hội thoại / Cuộc gọi */}
+            <div className="flex justify-center w-full">
+              <div className="relative inline-flex items-center p-1 gap-1 rounded-full bg-black/[0.04] dark:bg-white/[0.045] backdrop-blur-md border border-black/[0.06] dark:border-white/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.10)] select-none max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab('chats')}
+                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    sidebarTab === 'chats'
+                      ? 'text-white'
+                      : 'text-[#6B7280] dark:text-[#C0C6D4] hover:text-[var(--tami-text-primary)]'
+                  }`}
+                >
+                  {sidebarTab === 'chats' && (
+                    <motion.span
+                      layoutId="chatSidebarActivePill"
+                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                      style={{
+                        background:
+                          'linear-gradient(120deg, #FFF700 0%, #FFB300 28%, #FF6500 66%, #FF1600 100%)',
+                      }}
+                      className="absolute inset-0 rounded-full pointer-events-none"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <MessageCircle
+                    strokeWidth={TAMI_ICON_STROKE}
+                    className={`relative z-10 w-4 h-4 shrink-0 ${
+                      sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
+                    }`}
+                  />
                   <span
-                    className={`min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
-                      sidebarTab === 'chats' ? 'bg-white/30 text-white' : 'bg-[#FF1600] text-white'
+                    className={`relative z-10 ${
+                      sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
                     }`}
                   >
-                    {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
+                    Hội thoại
                   </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarTab('calls')}
-                className={`relative z-10 py-1.5 px-3 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors ${
-                  sidebarTab === 'calls'
-                    ? 'text-white'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                <Phone strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0" />
-                <span>Cuộc gọi</span>
-              </button>
+                  {unreadChatsCount > 0 && (
+                    <span
+                      className={`relative z-10 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
+                        sidebarTab === 'chats'
+                          ? 'bg-black/25 text-white'
+                          : 'bg-[#FF1600] text-white'
+                      }`}
+                    >
+                      {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarTab('calls')}
+                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    sidebarTab === 'calls'
+                      ? 'text-white'
+                      : 'text-[#6B7280] dark:text-[#C0C6D4] hover:text-[var(--tami-text-primary)]'
+                  }`}
+                >
+                  {sidebarTab === 'calls' && (
+                    <motion.span
+                      layoutId="chatSidebarActivePill"
+                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                      style={{
+                        background:
+                          'linear-gradient(120deg, #FFF700 0%, #FFB300 28%, #FF6500 66%, #FF1600 100%)',
+                      }}
+                      className="absolute inset-0 rounded-full pointer-events-none"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <CallOutlineSvgIcon
+                    active={sidebarTab === 'calls'}
+                    className={`relative z-10 w-4 h-4 shrink-0 ${
+                      sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
+                    }`}
+                  />
+                  <span
+                    className={`relative z-10 ${
+                      sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
+                    }`}
+                  >
+                    Cuộc gọi
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Search Bar */}
@@ -2554,6 +2683,7 @@ export function ChatPage() {
                               isLocked={true}
                               isBlocked={isConversationAccessBlocked(conv)}
                               onSelect={() => handleSelectThread(conv)}
+                              onLongPress={openConvContextMenu}
                             />
                           ))}
                         </div>
@@ -2571,8 +2701,47 @@ export function ChatPage() {
                       isLocked={false}
                       isBlocked={false}
                       onSelect={() => handleSelectThread(conv)}
+                      onLongPress={openConvContextMenu}
                     />
                   ))}
+
+                  {/* Hidden Conversations Folder (Preserves all messages, toggleable) */}
+                  {hiddenConversations.length > 0 && (
+                    <div className="pt-1 space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowHiddenSection((v) => !v)}
+                        className="w-full p-2.5 rounded-2xl flex items-center justify-between gap-2 text-left bg-black/15 dark:bg-white/[0.03] hover:bg-black/25 dark:hover:bg-white/[0.06] border border-white/[0.07] transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-2 text-xs font-bold text-[var(--tami-text-secondary)]">
+                          <EyeOff strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0" />
+                          <span>Cuộc trò chuyện đã ẩn ({hiddenConversations.length})</span>
+                        </span>
+                        {showHiddenSection ? (
+                          <ChevronDown strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[var(--tami-text-muted)]" />
+                        ) : (
+                          <ChevronRight strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[var(--tami-text-muted)]" />
+                        )}
+                      </button>
+
+                      {(showHiddenSection || searchQuery.trim().length > 0) && (
+                        <div className="space-y-2 pl-2">
+                          {hiddenConversations.map((conv) => (
+                            <ConversationPresenceRow
+                              key={conv.id}
+                              conv={conv}
+                              currentUid={currentUser.id}
+                              isSelected={activeConversation?.id === conv.id}
+                              isLocked={isConversationLocked(conv)}
+                              isBlocked={isConversationAccessBlocked(conv)}
+                              onSelect={() => handleSelectThread(conv)}
+                              onLongPress={openConvContextMenu}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Remote Public Directory Matches from Chat Search Input */}
                   {isAuthenticated &&
@@ -3203,7 +3372,7 @@ export function ChatPage() {
                           ))}
 
                         <div
-                          className={`flex flex-col w-fit min-w-[52px] max-w-[84%] sm:max-w-[72%] ${
+                          className={`flex flex-col w-fit min-w-[52px] max-w-[88%] sm:max-w-[78%] lg:max-w-[72%] ${
                             msg.isOwn ? 'items-end' : 'items-start'
                           }`}
                         >
@@ -3214,146 +3383,90 @@ export function ChatPage() {
                           )}
 
                           <div className="relative flex items-center gap-1.5 max-w-full">
-                            {/* Quick Actions Left (Own message) */}
-                            {msg.isOwn && !msg.isDeleted && (
-                              <div className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void toggleReaction(activeConversation.id, msg.id, '❤️')
-                                  }
-                                  aria-label="Thả tim tin nhắn"
-                                  className={`p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] ${
-                                    hasMyHeart ? 'text-rose-500' : 'text-[var(--tami-text-muted)]'
-                                  }`}
-                                >
-                                  <Heart
-                                    strokeWidth={TAMI_ICON_STROKE}
-                                    className={`w-3.5 h-3.5 ${hasMyHeart ? 'fill-current' : ''}`}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setOpenReactionMsgId((prev) => (prev === msg.id ? null : msg.id))
-                                  }
-                                  aria-label="Chọn cảm xúc"
-                                  className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)]"
-                                >
-                                  <Smile strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReplyTo({
-                                      id: msg.id,
-                                      senderName: senderResolvedName,
-                                      content: msg.content || '[Đa phương tiện]',
-                                      mediaType: msg.mediaType,
-                                    })
-                                  }
-                                  aria-label="Trả lời"
-                                  className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)]"
-                                >
-                                  <Reply strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </button>
-                                {!msg.id.startsWith('temp-') && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openForwardModal(msg)}
-                                    aria-label="Chuyển tiếp"
-                                    title="Chuyển tiếp tin nhắn/tệp"
-                                    className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)] hover:text-[var(--tami-accent-text)]"
-                                  >
-                                    <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {canPinInActive && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void callGroupsApi('POST', {
-                                        entity: 'group',
-                                        action: msg.isPinned ? 'unpin_message' : 'pin_message',
-                                        groupId: activeConversation.id,
-                                        messageId: msg.id,
-                                      }).catch((err: any) =>
-                                        pushToast(err?.message || 'Không thể ghim tin nhắn.', 'error')
-                                      );
-                                    }}
-                                    aria-label={msg.isPinned ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn'}
-                                    className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)]"
-                                  >
-                                    {msg.isPinned ? (
-                                      <PinOff strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-amber-400" />
-                                    ) : (
-                                      <Pin strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                )}
-                                {Boolean(msg.mediaUrl) &&
-                                  msg.mediaType !== 'sticker' &&
-                                  !msg.id.startsWith('temp-') && (
-                                    <button
-                                      type="button"
-                                      disabled={replacingSentState?.messageId === msg.id}
-                                      onClick={() => {
-                                        replacingSentMsgRef.current = msg;
-                                        replaceSentInputRef.current?.click();
-                                      }}
-                                      aria-label="Thay thế tệp đã gửi"
-                                      title="Thay thế tệp bằng phiên bản mới"
-                                      className="p-1.5 rounded-lg hover:bg-amber-500/15 text-[var(--tami-text-muted)] hover:text-[#FFB300] disabled:opacity-40"
-                                    >
-                                      <RefreshCw strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                {!msg.id.startsWith('temp-') && (
-                                  <button
-                                    type="button"
-                                    disabled={recallingMessageIds.has(msg.id)}
-                                    onClick={() => void handleDeleteOrRecallMessage(msg)}
-                                    aria-label="Thu hồi / xóa tin nhắn"
-                                    title="Thu hồi tin nhắn & xóa tệp"
-                                    className="p-1.5 rounded-lg hover:bg-red-500/15 text-[var(--tami-text-muted)] hover:text-red-400 disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-
                             <div
+                              onContextMenu={(e) => {
+                                if (msg.isDeleted) return;
+                                e.preventDefault();
+                                openLongPressMenu(msg, senderResolvedName, e.clientX, e.clientY);
+                              }}
+                              onTouchStart={(e) => {
+                                if (msg.isDeleted || e.touches.length !== 1) return;
+                                const touch = e.touches[0];
+                                clearLongPressTimer();
+                                longPressOriginRef.current = { x: touch.clientX, y: touch.clientY };
+                                longPressTimerRef.current = window.setTimeout(() => {
+                                  suppressNextClickRef.current = true;
+                                  openLongPressMenu(msg, senderResolvedName, touch.clientX, touch.clientY);
+                                  window.setTimeout(() => {
+                                    suppressNextClickRef.current = false;
+                                  }, 350);
+                                }, 430);
+                              }}
+                              onTouchMove={(e) => {
+                                const origin = longPressOriginRef.current;
+                                if (!origin || e.touches.length !== 1) {
+                                  clearLongPressTimer();
+                                  return;
+                                }
+                                const dx = Math.abs(e.touches[0].clientX - origin.x);
+                                const dy = Math.abs(e.touches[0].clientY - origin.y);
+                                if (dx > 10 || dy > 10) {
+                                  clearLongPressTimer();
+                                }
+                              }}
+                              onTouchEnd={() => clearLongPressTimer()}
+                              onTouchCancel={() => clearLongPressTimer()}
+                              onClickCapture={(e) => {
+                                if (suppressNextClickRef.current) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }
+                              }}
                               onDoubleClick={() => {
                                 if (!msg.isDeleted) {
                                   void toggleReaction(activeConversation.id, msg.id, '❤️');
                                 }
                               }}
-                              className={
+                              className={`${
+                                highlightedMsgId === msg.id
+                                  ? 'ring-2 ring-[#FFB300] shadow-[0_0_24px_rgba(255,179,0,0.45)]'
+                                  : ''
+                              } transition-shadow ${
                                 msg.isDeleted
                                   ? `${bubbleRadiusClass} px-3.5 py-2 text-xs italic text-[var(--tami-text-muted)] tami-glass-subtle border border-dashed border-[var(--tami-glass-border)]`
                                   : isSticker
                                     ? ''
-                                    : `${bubbleRadiusClass} px-3.5 py-2 text-[14px] leading-snug space-y-1.5 backdrop-blur-md max-w-full min-w-0 ${
+                                    : `${bubbleRadiusClass} ${
+                                        msg.mediaUrl && !msg.content && !msg.replyTo && !msg.poll
+                                          ? 'p-1.5'
+                                          : 'px-3.5 py-2'
+                                      } text-[14px] leading-snug space-y-1.5 backdrop-blur-md max-w-full min-w-0 ${
                                         msg.isOwn
                                           ? getOwnBubbleStyleClass(activeConversation?.bubbleStyle)
                                           : 'bg-white/90 dark:bg-[#232736]/88 border border-black/[0.06] dark:border-white/[0.08] text-[var(--tami-text-primary)] shadow-[0_4px_16px_-6px_rgba(0,0,0,0.28)]'
                                       }`
-                              }
+                              }`}
                             >
                               {msg.isDeleted ? (
                                 <p>{msg.content || '[Tin nhắn đã bị thu hồi]'}</p>
                               ) : (
                                 <>
                                   {msg.replyTo && (
-                                    <div className="px-2.5 py-1 rounded-xl bg-black/15 dark:bg-white/10 text-xs border-l-2 border-[#FF6500]">
-                                      <p className="font-bold text-[var(--tami-accent-text)] truncate">
-                                        {msg.replyTo.senderName}
+                                    <button
+                                      type="button"
+                                      onClick={() => scrollToMessageId(msg.replyTo!.id)}
+                                      className="w-full text-left px-2.5 py-1.5 rounded-xl bg-black/20 dark:bg-white/[0.08] hover:bg-black/30 border border-white/10 text-xs transition-colors"
+                                    >
+                                      <div className="flex items-center gap-1 font-bold text-[var(--tami-accent-text)] truncate">
+                                        <Reply strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3 shrink-0" />
+                                        <span className="truncate">{msg.replyTo.senderName}</span>
+                                      </div>
+                                      <p className="text-[var(--tami-text-secondary)] truncate mt-0.5">
+                                        {msg.replyTo.mediaName && !msg.replyTo.content
+                                          ? `Tệp: ${msg.replyTo.mediaName}`
+                                          : msg.replyTo.content}
                                       </p>
-                                      <p className="text-[var(--tami-text-secondary)] truncate">
-                                        {msg.replyTo.content}
-                                      </p>
-                                    </div>
+                                    </button>
                                   )}
 
                                   <MessageMediaRenderer
@@ -3363,8 +3476,9 @@ export function ChatPage() {
                                     replacingProgress={
                                       replacingSentState?.messageId === msg.id ? replacingSentState : null
                                     }
-                                    onPreviewImage={(url, name) => setLightboxImage({ url, name })}
-                                    onPreviewDocument={(m, rUrl) => void openDocumentPreview(m, rUrl)}
+                                    onPreviewDocument={(m, rUrl) =>
+                                      openDocumentPreview(m, rUrl, senderResolvedName)
+                                    }
                                     onForward={(m) => openForwardModal(m)}
                                   />
 
@@ -3437,117 +3551,6 @@ export function ChatPage() {
                                 </>
                               )}
                             </div>
-
-                            {/* Quick Actions Right (Incoming message) */}
-                            {!msg.isOwn && !msg.isDeleted && (
-                              <div className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void toggleReaction(activeConversation.id, msg.id, '❤️')
-                                  }
-                                  aria-label="Thả tim tin nhắn"
-                                  className={`p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] ${
-                                    hasMyHeart ? 'text-rose-500' : 'text-[var(--tami-text-muted)]'
-                                  }`}
-                                >
-                                  <Heart
-                                    strokeWidth={TAMI_ICON_STROKE}
-                                    className={`w-3.5 h-3.5 ${hasMyHeart ? 'fill-current' : ''}`}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setOpenReactionMsgId((prev) => (prev === msg.id ? null : msg.id))
-                                  }
-                                  aria-label="Chọn cảm xúc"
-                                  className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)]"
-                                >
-                                  <Smile strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReplyTo({
-                                      id: msg.id,
-                                      senderName: senderResolvedName,
-                                      content: msg.content || '[Đa phương tiện]',
-                                      mediaType: msg.mediaType,
-                                    })
-                                  }
-                                  aria-label="Trả lời"
-                                  className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)]"
-                                >
-                                  <Reply strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </button>
-                                {!msg.id.startsWith('temp-') && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openForwardModal(msg)}
-                                    aria-label="Chuyển tiếp"
-                                    title="Chuyển tiếp tin nhắn/tệp"
-                                    className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)] hover:text-[var(--tami-accent-text)]"
-                                  >
-                                    <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {canPinInActive && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void callGroupsApi('POST', {
-                                        entity: 'group',
-                                        action: msg.isPinned ? 'unpin_message' : 'pin_message',
-                                        groupId: activeConversation.id,
-                                        messageId: msg.id,
-                                      }).catch((err: any) =>
-                                        pushToast(err?.message || 'Không thể ghim tin nhắn.', 'error')
-                                      );
-                                    }}
-                                    aria-label={msg.isPinned ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn'}
-                                    className="p-1.5 rounded-lg hover:bg-[var(--tami-glass-subtle)] text-[var(--tami-text-muted)]"
-                                  >
-                                    {msg.isPinned ? (
-                                      <PinOff strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-amber-400" />
-                                    ) : (
-                                      <Pin strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                )}
-                                {activeConversation.isGroup &&
-                                  isGroupAdmin &&
-                                  Boolean(msg.mediaUrl) &&
-                                  msg.mediaType !== 'sticker' &&
-                                  !msg.id.startsWith('temp-') && (
-                                    <button
-                                      type="button"
-                                      disabled={replacingSentState?.messageId === msg.id}
-                                      onClick={() => {
-                                        replacingSentMsgRef.current = msg;
-                                        replaceSentInputRef.current?.click();
-                                      }}
-                                      aria-label="Thay thế tệp trong nhóm"
-                                      title="Thay thế tệp bằng phiên bản mới"
-                                      className="p-1.5 rounded-lg hover:bg-amber-500/15 text-[var(--tami-text-muted)] hover:text-[#FFB300] disabled:opacity-40"
-                                    >
-                                      <RefreshCw strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                {activeConversation.isGroup && isGroupAdmin && !msg.id.startsWith('temp-') && (
-                                  <button
-                                    type="button"
-                                    disabled={recallingMessageIds.has(msg.id)}
-                                    onClick={() => void handleDeleteOrRecallMessage(msg)}
-                                    aria-label="Gỡ tin nhắn vi phạm"
-                                    title="Gỡ tin nhắn & xóa tệp"
-                                    className="p-1.5 rounded-lg hover:bg-red-500/15 text-[var(--tami-text-muted)] hover:text-red-400 disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
 
                             {/* Floating Quick Emoji Bar */}
                             {openReactionMsgId === msg.id && (
@@ -4809,29 +4812,6 @@ export function ChatPage() {
         </Modal>
       )}
 
-      {/* Image Lightbox */}
-      {lightboxImage && (
-        <div
-          onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxImage(null)}
-            aria-label="Đóng ảnh"
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center"
-          >
-            <X strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
-          </button>
-          <img
-            src={lightboxImage.url}
-            alt={lightboxImage.name || 'Ảnh'}
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[88dvh] rounded-2xl object-contain shadow-2xl"
-          />
-        </div>
-      )}
-
       {/* Shared Media, Video & Documents Manager Modal */}
       {activeConversation && (
         <MyDocumentsModal
@@ -4842,7 +4822,7 @@ export function ChatPage() {
           getDecryptKey={() => getConversationE2EEKey(activeConversation)}
           onPreviewMessage={(m, url) => {
             setDocumentsModalOpen(false);
-            void openDocumentPreview(m, url);
+            openDocumentPreview(m, url);
           }}
           onForwardMessage={(m) => {
             setDocumentsModalOpen(false);
@@ -4851,126 +4831,183 @@ export function ChatPage() {
         />
       )}
 
-      {/* In-App Document & Video Preview Modal */}
-      {docPreviewState && activeConversation && (
-        <Modal
-          open={true}
-          onClose={closeDocumentPreview}
-          title={docPreviewState.msg.mediaName || 'Xem trước tệp đính kèm'}
-          maxWidthClass="max-w-3xl"
+      {/* Long-Press Rounded Rectangular Message Action Menu */}
+      {contextMenuTarget && activeConversation && (
+        <div
+          onClick={() => setContextMenuTarget(null)}
+          className="fixed inset-0 z-[125] bg-black/40 backdrop-blur-[2px]"
         >
-          <div className="space-y-4">
-            {docPreviewState.loading ? (
-              <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[var(--tami-text-muted)]">
-                <TamiGradientSpinner size={24} />
-                <span>Đang xác thực & chuẩn bị bản xem trước...</span>
-              </div>
-            ) : docPreviewState.error ? (
-              <div className="py-12 text-center space-y-3">
-                <p className="text-xs font-semibold text-red-400">{docPreviewState.error}</p>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: `${contextMenuTarget.x}px`, top: `${contextMenuTarget.y}px` }}
+            className="fixed w-[236px] rounded-2xl bg-[#181B26]/95 backdrop-blur-2xl border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.68)] p-2 space-y-1.5 text-white"
+          >
+            {/* Quick Emoji Strip */}
+            <div className="flex items-center justify-between gap-1 px-1.5 py-1 rounded-xl bg-white/[0.05] border border-white/10">
+              {QUICK_REACTION_EMOJIS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => {
+                    const targetMsg = contextMenuTarget.msg;
+                    setContextMenuTarget(null);
+                    void toggleReaction(activeConversation.id, targetMsg.id, em);
+                  }}
+                  className="w-8 h-8 rounded-lg hover:bg-white/12 hover:scale-115 transition-transform flex items-center justify-center text-base"
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetMsg = contextMenuTarget.msg;
+                  setContextMenuTarget(null);
+                  void toggleReaction(activeConversation.id, targetMsg.id, '❤️');
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
+              >
+                <Heart
+                  strokeWidth={TAMI_ICON_STROKE}
+                  className={`w-4 h-4 ${
+                    contextMenuTarget.msg.reactions?.['❤️']?.includes(currentUser.id)
+                      ? 'text-rose-500 fill-current'
+                      : 'text-rose-400'
+                  }`}
+                />
+                <span>Thả tim</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const targetMsgId = contextMenuTarget.msg.id;
+                  setContextMenuTarget(null);
+                  setOpenReactionMsgId(targetMsgId);
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
+              >
+                <Smile strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-amber-300" />
+                <span>Emoji</span>
+              </button>
+
+              {!contextMenuTarget.msg.id.startsWith('temp-') && (
                 <button
                   type="button"
-                  onClick={() => void openDocumentPreview(docPreviewState.msg)}
-                  className="px-4 py-2 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-accent-text)] inline-flex items-center gap-1.5"
+                  onClick={() => {
+                    const targetMsg = contextMenuTarget.msg;
+                    setContextMenuTarget(null);
+                    openForwardModal(targetMsg);
+                  }}
+                  className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
                 >
-                  <RotateCcw strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                  <span>Thử lại</span>
+                  <Forward strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-sky-400" />
+                  <span>Chuyển tiếp</span>
                 </button>
-              </div>
-            ) : docPreviewState.kind === 'video' && docPreviewState.blobUrl ? (
-              <video
-                src={docPreviewState.blobUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full max-h-[65dvh] rounded-2xl bg-black"
-              />
-            ) : docPreviewState.kind === 'audio' && docPreviewState.blobUrl ? (
-              <div className="p-6 rounded-2xl tami-glass-subtle flex flex-col items-center gap-3">
-                <FileFormatSvgIcon
-                  fileName={docPreviewState.msg.mediaName}
-                  mimeType={docPreviewState.msg.mediaMimeType || 'audio/mpeg'}
-                  size={48}
-                />
-                <audio src={docPreviewState.blobUrl} controls autoPlay className="w-full" />
-              </div>
-            ) : docPreviewState.kind === 'image' && docPreviewState.blobUrl ? (
-              <div className="flex justify-center bg-black/20 rounded-2xl p-2">
-                <img
-                  src={docPreviewState.blobUrl}
-                  alt={docPreviewState.msg.mediaName || 'Ảnh'}
-                  className="max-w-full max-h-[68dvh] rounded-xl object-contain"
-                />
-              </div>
-            ) : docPreviewState.kind === 'pdf' && docPreviewState.blobUrl ? (
-              <iframe
-                src={docPreviewState.blobUrl}
-                title={docPreviewState.msg.mediaName || 'Xem trước PDF'}
-                className="w-full h-[65dvh] rounded-2xl border border-[var(--tami-glass-border)] bg-white"
-              />
-            ) : docPreviewState.kind === 'text' && docPreviewState.textContent !== null ? (
-              <pre className="w-full max-h-[65dvh] overflow-auto p-4 rounded-2xl bg-black/30 border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] font-mono whitespace-pre-wrap break-words">
-                {docPreviewState.textContent}
-              </pre>
-            ) : (
-              <div className="py-10 text-center space-y-3 text-xs text-[var(--tami-text-muted)] flex flex-col items-center">
-                <FileFormatSvgIcon
-                  fileName={docPreviewState.msg.mediaName}
-                  mimeType={docPreviewState.msg.mediaMimeType}
-                  size={52}
-                />
-                <p>Định dạng này không hỗ trợ xem trực tiếp trong trình duyệt. Bạn có thể tải tệp về thiết bị.</p>
-              </div>
-            )}
+              )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--tami-divider)]">
-              <div className="text-xs text-[var(--tami-text-muted)] tabular-nums">
-                {formatFileSize(docPreviewState.msg.mediaSize)}
-                {docPreviewState.msg.createdAt ? ` · ${docPreviewState.msg.createdAt}` : ''}
-              </div>
-              <div className="flex items-center gap-2">
-                {!docPreviewState.msg.id.startsWith('temp-') && (
+              <button
+                type="button"
+                onClick={() => {
+                  const { msg, senderResolvedName } = contextMenuTarget;
+                  setContextMenuTarget(null);
+                  setReplyTo(buildReplyRef(msg, senderResolvedName));
+                  textareaRef.current?.focus();
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
+              >
+                <Reply strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[#FFB300]" />
+                <span>Trả lời</span>
+              </button>
+
+              {(contextMenuTarget.msg.isOwn || (activeConversation.isGroup && isGroupAdmin)) &&
+                !contextMenuTarget.msg.id.startsWith('temp-') && (
                   <button
                     type="button"
+                    disabled={recallingMessageIds.has(contextMenuTarget.msg.id)}
                     onClick={() => {
-                      const target = docPreviewState.msg;
-                      closeDocumentPreview();
-                      openForwardModal(target);
+                      const targetMsg = contextMenuTarget.msg;
+                      setContextMenuTarget(null);
+                      void handleDeleteOrRecallMessage(targetMsg);
                     }}
-                    className="min-h-[38px] px-3.5 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5"
+                    className="w-full min-h-[42px] px-3 rounded-xl hover:bg-red-500/15 flex items-center gap-2.5 text-xs font-semibold text-red-400 transition-colors disabled:opacity-40"
                   >
-                    <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                    <span>Chuyển tiếp</span>
+                    <Undo2 strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                    <span>Thu hồi</span>
                   </button>
                 )}
-                {!activeConversation.id.startsWith('conv-') && (
-                  <GradientButton
-                    size="sm"
-                    onClick={async () => {
-                      const m = docPreviewState.msg;
-                      const key =
-                        m.isEncrypted && m.mediaIv
-                          ? await getConversationE2EEKey(activeConversation)
-                          : null;
-                      await downloadAuthorizedChatFile({
-                        conversationId: activeConversation.id,
-                        messageId: m.id,
-                        fileName: m.mediaName,
-                        mimeType: m.mediaMimeType,
-                        isEncrypted: m.isEncrypted,
-                        mediaIv: m.mediaIv,
-                        decryptKey: key,
-                      });
-                    }}
-                  >
-                    <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                    <span>Tải về thiết bị</span>
-                  </GradientButton>
-                )}
-              </div>
+
+              {(canPinInActive ||
+                (Boolean(contextMenuTarget.msg.mediaUrl) &&
+                  contextMenuTarget.msg.mediaType !== 'sticker' &&
+                  !contextMenuTarget.msg.id.startsWith('temp-') &&
+                  (contextMenuTarget.msg.isOwn || (activeConversation.isGroup && isGroupAdmin)))) && (
+                <div className="pt-1 mt-1 border-t border-white/10 space-y-0.5">
+                  {canPinInActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetMsg = contextMenuTarget.msg;
+                        setContextMenuTarget(null);
+                        void callGroupsApi('POST', {
+                          entity: 'group',
+                          action: targetMsg.isPinned ? 'unpin_message' : 'pin_message',
+                          groupId: activeConversation.id,
+                          messageId: targetMsg.id,
+                        }).catch((err: any) =>
+                          pushToast(err?.message || 'Không thể ghim tin nhắn.', 'error')
+                        );
+                      }}
+                      className="w-full min-h-[40px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white/85 transition-colors"
+                    >
+                      {contextMenuTarget.msg.isPinned ? (
+                        <PinOff strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-amber-400" />
+                      ) : (
+                        <Pin strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-white/75" />
+                      )}
+                      <span>{contextMenuTarget.msg.isPinned ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn'}</span>
+                    </button>
+                  )}
+
+                  {Boolean(contextMenuTarget.msg.mediaUrl) &&
+                    contextMenuTarget.msg.mediaType !== 'sticker' &&
+                    !contextMenuTarget.msg.id.startsWith('temp-') &&
+                    (contextMenuTarget.msg.isOwn || (activeConversation.isGroup && isGroupAdmin)) && (
+                      <button
+                        type="button"
+                        disabled={replacingSentState?.messageId === contextMenuTarget.msg.id}
+                        onClick={() => {
+                          replacingSentMsgRef.current = contextMenuTarget.msg;
+                          setContextMenuTarget(null);
+                          replaceSentInputRef.current?.click();
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white/85 transition-colors disabled:opacity-40"
+                      >
+                        <RefreshCw strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[#FFB300]" />
+                        <span>Thay thế tệp</span>
+                      </button>
+                    )}
+                </div>
+              )}
             </div>
           </div>
-        </Modal>
+        </div>
+      )}
+
+      {/* Internal Full-Featured File, Media & Document Viewer */}
+      {viewerFile && activeConversation && (
+        <InternalFileViewer
+          msg={viewerFile.msg}
+          conversation={activeConversation}
+          preResolvedUrl={viewerFile.preResolvedUrl}
+          senderLabel={viewerFile.senderLabel}
+          getDecryptKey={getConversationE2EEKey}
+          onClose={closeDocumentPreview}
+          onForward={(targetMsg) => openForwardModal(targetMsg)}
+        />
       )}
 
       {/* Forward Message / Media / File Modal */}
@@ -5084,6 +5121,241 @@ export function ChatPage() {
                   Gửi chuyển tiếp{forwardSelectedConvIds.length > 0 ? ` (${forwardSelectedConvIds.length})` : ''}
                 </span>
               </GradientButton>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Conversation List Long-Press Liquid Glass Context Menu */}
+      {convContextMenu && (
+        <div
+          onClick={() => setConvContextMenu(null)}
+          className="fixed inset-0 z-[126] bg-black/40 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ left: `${convContextMenu.x}px`, top: `${convContextMenu.y}px` }}
+            className="fixed w-[248px] rounded-2xl bg-[#181B26]/94 backdrop-blur-2xl border border-white/15 shadow-[0_20px_50px_rgba(0,0,0,0.68)] p-2 space-y-1 text-white"
+          >
+            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-white/[0.045] border border-white/[0.08]">
+              <Avatar
+                src={convContextMenu.conv.participantAvatar}
+                name={convContextMenu.displayName}
+                size="sm"
+                className="shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white truncate">
+                  {convContextMenu.displayName}
+                </p>
+                <p className="text-[10px] text-white/60 truncate">
+                  {convContextMenu.conv.isGroup ? 'Nhóm trò chuyện' : 'Trò chuyện 1–1'}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-0.5 pt-0.5">
+              {/* 1. Ẩn / Hiện lại cuộc trò chuyện */}
+              <button
+                type="button"
+                onClick={() => {
+                  const target = convContextMenu.conv;
+                  setConvContextMenu(null);
+                  void toggleHideConversation(target.id, !target.isHidden);
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
+              >
+                {convContextMenu.conv.isHidden ? (
+                  <Eye strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <EyeOff strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-slate-300 shrink-0" />
+                )}
+                <span>
+                  {convContextMenu.conv.isHidden
+                    ? 'Hiện lại cuộc trò chuyện'
+                    : 'Ẩn cuộc trò chuyện'}
+                </span>
+              </button>
+
+              {/* 5. Đánh dấu đã đọc */}
+              <button
+                type="button"
+                onClick={() => {
+                  const target = convContextMenu.conv;
+                  setConvContextMenu(null);
+                  void markConversationAsRead(target.id);
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
+              >
+                <CheckCheck strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-sky-400 shrink-0" />
+                <span>Đánh dấu đã đọc</span>
+              </button>
+
+              {/* 6. Tắt thông báo / Bật lại thông báo */}
+              <button
+                type="button"
+                onClick={() => {
+                  const target = convContextMenu.conv;
+                  setConvContextMenu(null);
+                  void toggleMuteConversation(target.id, !target.isMuted);
+                }}
+                className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-white transition-colors"
+              >
+                {convContextMenu.conv.isMuted ? (
+                  <Bell strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-amber-300 shrink-0" />
+                ) : (
+                  <BellOff strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-amber-300 shrink-0" />
+                )}
+                <span>
+                  {convContextMenu.conv.isMuted ? 'Bật lại thông báo' : 'Tắt thông báo'}
+                </span>
+              </button>
+
+              {/* 3. Xóa bạn bè & 4. Chặn người dùng (1-1 chats) */}
+              {!convContextMenu.conv.isGroup && convContextMenu.peerUid && (
+                <div className="pt-1 mt-1 border-t border-white/10 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { conv, displayName, peerUid } = convContextMenu;
+                      setConvContextMenu(null);
+                      setConvConfirmAction({
+                        type: 'remove_friend',
+                        conv,
+                        displayName,
+                        peerUid,
+                      });
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-xl hover:bg-white/10 flex items-center gap-2.5 text-xs font-semibold text-orange-300 transition-colors"
+                  >
+                    <UserMinus strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 shrink-0" />
+                    <span>Xóa bạn bè</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { conv, displayName, peerUid } = convContextMenu;
+                      setConvContextMenu(null);
+                      if (blockedUserIds.includes(peerUid)) {
+                        void unblockUserAccount(peerUid);
+                      } else {
+                        setConvConfirmAction({
+                          type: 'block_user',
+                          conv,
+                          displayName,
+                          peerUid,
+                        });
+                      }
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-xl hover:bg-red-500/15 flex items-center gap-2.5 text-xs font-semibold text-rose-400 transition-colors"
+                  >
+                    <Ban strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 shrink-0" />
+                    <span>
+                      {blockedUserIds.includes(convContextMenu.peerUid)
+                        ? 'Bỏ chặn người dùng'
+                        : 'Chặn người dùng'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* 2. Xóa cuộc trò chuyện */}
+              <div className="pt-1 mt-1 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { conv, displayName, peerUid } = convContextMenu;
+                    setConvContextMenu(null);
+                    setConvConfirmAction({
+                      type: 'delete_conversation',
+                      conv,
+                      displayName,
+                      peerUid,
+                    });
+                  }}
+                  className="w-full min-h-[42px] px-3 rounded-xl hover:bg-red-500/15 flex items-center gap-2.5 text-xs font-semibold text-red-400 transition-colors"
+                >
+                  <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 shrink-0" />
+                  <span>Xóa cuộc trò chuyện</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Liquid Glass Confirmation Modal for Conversation Management */}
+      {convConfirmAction && (
+        <Modal
+          open={true}
+          onClose={() => {
+            if (!convActionBusy) setConvConfirmAction(null);
+          }}
+          title={
+            convConfirmAction.type === 'delete_conversation'
+              ? 'Xóa cuộc trò chuyện'
+              : convConfirmAction.type === 'remove_friend'
+                ? 'Xác nhận xóa bạn bè'
+                : 'Xác nhận chặn người dùng'
+          }
+          maxWidthClass="max-w-sm"
+        >
+          <div className="space-y-4">
+            <p className="text-sm leading-relaxed text-[var(--tami-text-secondary)]">
+              {convConfirmAction.type === 'delete_conversation' ? (
+                <>
+                  Bạn có chắc muốn xóa cuộc trò chuyện với{' '}
+                  <strong className="text-[var(--tami-text-primary)]">
+                    {convConfirmAction.displayName}
+                  </strong>
+                  ? Thao tác này chỉ xóa cuộc trò chuyện và lịch sử tin nhắn trên phía bạn; dữ liệu
+                  phía người kia vẫn được giữ nguyên.
+                </>
+              ) : convConfirmAction.type === 'remove_friend' ? (
+                <>
+                  Bạn có chắc muốn xóa{' '}
+                  <strong className="text-[var(--tami-text-primary)]">
+                    {convConfirmAction.displayName}
+                  </strong>{' '}
+                  khỏi danh sách bạn bè / đang theo dõi? Tài khoản của người kia sẽ không bị ảnh hưởng.
+                </>
+              ) : (
+                <>
+                  Bạn có chắc muốn chặn{' '}
+                  <strong className="text-[var(--tami-text-primary)]">
+                    {convConfirmAction.displayName}
+                  </strong>
+                  ? Hai tài khoản sẽ không thể nhắn tin, gọi điện hoặc xem trạng thái của nhau. Bạn
+                  có thể bỏ chặn bất cứ lúc nào trong Cài đặt.
+                </>
+              )}
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={convActionBusy}
+                onClick={() => setConvConfirmAction(null)}
+                className="min-h-[38px] px-4 rounded-xl tami-glass-subtle text-xs font-bold text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={convActionBusy}
+                onClick={() => void handleConfirmConvAction()}
+                className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-[#FF1600] to-[#FF6500] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                {convActionBusy && <TamiGradientSpinner size={14} />}
+                <span>
+                  {convConfirmAction.type === 'delete_conversation'
+                    ? 'Xóa phía tôi'
+                    : convConfirmAction.type === 'remove_friend'
+                      ? 'Xác nhận xóa'
+                      : 'Chặn người dùng'}
+                </span>
+              </button>
             </div>
           </div>
         </Modal>

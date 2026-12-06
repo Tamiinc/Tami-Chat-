@@ -188,6 +188,55 @@ export function PrivacySvgIcon({
 }
 
 /**
+ * Custom-designed SVG Outline Call icon for compact navigation & call triggers.
+ * Balanced 1.85 stroke with soft rounded corners and active/inactive acoustic arc states.
+ */
+export function CallOutlineSvgIcon({
+  active = false,
+  className = 'w-4 h-4',
+}: {
+  active?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={`shrink-0 transition-transform duration-200 ${active ? 'scale-[1.03]' : ''} ${className}`}
+    >
+      <path
+        d="M6.4 3.8H9.1C9.68 3.8 10.18 4.2 10.31 4.76L11.02 7.82C11.14 8.33 10.92 8.86 10.48 9.14L8.92 10.14C9.98 12.24 11.76 14.02 13.86 15.08L14.86 13.52C15.14 13.08 15.67 12.86 16.18 12.98L19.24 13.69C19.8 13.82 20.2 14.32 20.2 14.9V17.6C20.2 18.82 19.16 19.77 17.95 19.65C10.95 18.96 5.04 13.05 4.35 6.05C4.23 4.84 5.18 3.8 6.4 3.8Z"
+        stroke="currentColor"
+        strokeWidth={TAMI_ICON_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill={active ? 'currentColor' : 'none'}
+        fillOpacity={active ? 0.14 : 0}
+      />
+      <path
+        d="M14.4 5.2C16.65 5.65 18.35 7.35 18.8 9.6"
+        stroke="currentColor"
+        strokeWidth={TAMI_ICON_STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={active ? 1 : 0.78}
+      />
+      {active && (
+        <path
+          d="M14.2 8.2C15.05 8.5 15.5 8.95 15.8 9.8"
+          stroke="currentColor"
+          strokeWidth={TAMI_ICON_STROKE}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
+}
+
+/**
  * Official Tami Verified Gradient Badge (#FF1600 -> #FF6500 -> #FFB300 -> #FFF700)
  * Visually distinguishes Personal verification (starburst seal) vs Business verification (shield seal)
  */

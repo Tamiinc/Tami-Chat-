@@ -24,6 +24,7 @@ import type {
   EncryptedMessagePayload,
   MessageReplyRef,
   ParticipantSummary,
+  UserConversationPref,
   UserProfile,
 } from '@/src/types/tami';
 
@@ -475,6 +476,16 @@ export async function sendFirestoreMessage(payload: SendMessagePayload): Promise
   const isDisappearing = Boolean(!isSystemNotice && disappearingSeconds && disappearingSeconds > 0);
   const expiresAtMs = isDisappearing ? nowMs + disappearingSeconds * 1000 : null;
 
+  const sanitizedReplyTo = replyTo
+    ? {
+        id: String(replyTo.id || ''),
+        senderName: String(replyTo.senderName || 'Người dùng'),
+        content: String(replyTo.content || ''),
+        ...(replyTo.mediaType ? { mediaType: replyTo.mediaType } : {}),
+        ...(replyTo.mediaName ? { mediaName: replyTo.mediaName } : {}),
+      }
+    : null;
+
   const messageDoc = {
     senderId: senderUid,
     senderName: sender.name,
@@ -497,7 +508,7 @@ export async function sendFirestoreMessage(payload: SendMessagePayload): Promise
     isFileUpdated: false,
     audioDuration: audioDuration || null,
     stickerId: stickerId || null,
-    replyTo: replyTo || null,
+    replyTo: sanitizedReplyTo,
     reactions: {},
     isEncrypted,
     encryptedPayload: encryptedPayload || null,
@@ -690,16 +701,11 @@ export async function markConversationMessagesDelivered(
   }
 }
 
-/**
- * Marks messages as READ ONLY when the recipient actually opens the conversation and the tab is visible.
- */
-export async function markConversationMessagesRead(
+export async function clearConversationUnreadCount(
   conversationId: string,
   userId: string
 ): Promise<void> {
-  if (!conversationId || conversationId.startsWith('conv-')) return;
-  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-
+  if (!conversationId || conversationId.startsWith('conv-') || !userId) return;
   try {
     const convRef = doc(db, CONVERSATIONS_COLLECTION, conversationId);
     const convSnap = await getDoc(convRef);
@@ -707,6 +713,26 @@ export async function markConversationMessagesRead(
       const unreadCounts = { ...(convSnap.data().unreadCounts || {}), [userId]: 0 };
       await updateDoc(convRef, { unreadCounts });
     }
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Marks messages as READ when the recipient opens the conversation (or explicitly triggers Mark as Read).
+ */
+export async function markConversationMessagesRead(
+  conversationId: string,
+  userId: string,
+  options?: { force?: boolean }
+): Promise<void> {
+  if (!conversationId || conversationId.startsWith('conv-')) return;
+  if (!options?.force && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+    return;
+  }
+
+  try {
+    await clearConversationUnreadCount(conversationId, userId);
 
     const snap = await getDocs(collection(db, CONVERSATIONS_COLLECTION, conversationId, 'messages'));
     const updates: Promise<void>[] = [];
@@ -789,4 +815,67 @@ export async function setConversationBubbleStyle(
     updatedAt: serverTimestamp(),
   });
 }
+
+const CONVERSATION_PREFS_DOC_ID = 'conversation_prefs';
+
+export function subscribeUserConversationPrefs(
+  userId: string,
+  onPrefs: (prefs: Record<string, UserConversationPref>) => void
+): Unsubscribe {
+  if (!userId || userId.startsWith('user-')) {
+    onPrefs({});
+    return () => {};
+  }
+  const ref = doc(db, 'users', userId, 'private_settings', CONVERSATION_PREFS_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onPrefs({});
+        return;
+      }
+      const data = snap.data();
+      const raw = (data?.prefs && typeof data.prefs === 'object' ? data.prefs : {}) as Record<
+        string,
+        UserConversationPref
+      >;
+      onPrefs(raw);
+    },
+    (err) => {
+      console.warn('[Conversation Prefs Warning]:', err.message);
+    }
+  );
+}
+
+export async function updateUserConversationPref(
+  userId: string,
+  conversationId: string,
+  patch: Partial<UserConversationPref>
+): Promise<void> {
+  await auth.authStateReady();
+  const effectiveUid = auth.currentUser?.uid || userId;
+  if (!effectiveUid || effectiveUid.startsWith('user-') || !conversationId) return;
+
+  const sanitizedPatch: Record<string, boolean | number> = {
+    updatedAtMs: Date.now(),
+  };
+  if (typeof patch.hidden === 'boolean') sanitizedPatch.hidden = patch.hidden;
+  if (typeof patch.muted === 'boolean') sanitizedPatch.muted = patch.muted;
+  if (typeof patch.clearedAtMs === 'number') sanitizedPatch.clearedAtMs = patch.clearedAtMs;
+  if (typeof patch.deletedAtMs === 'number') sanitizedPatch.deletedAtMs = patch.deletedAtMs;
+  if (typeof patch.markedReadAtMs === 'number') sanitizedPatch.markedReadAtMs = patch.markedReadAtMs;
+
+  const ref = doc(db, 'users', effectiveUid, 'private_settings', CONVERSATION_PREFS_DOC_ID);
+  await setDoc(
+    ref,
+    {
+      prefs: {
+        [conversationId]: sanitizedPatch,
+      },
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 

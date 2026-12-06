@@ -49,6 +49,10 @@ function isPreviewableDocument(fileName?: string | null, mimeType?: string | nul
   const meta = getFileCategoryMeta(fileName, mimeType);
   return (
     meta.category === 'pdf' ||
+    meta.category === 'word' ||
+    meta.category === 'sheet' ||
+    meta.category === 'slide' ||
+    meta.category === 'archive' ||
     meta.category === 'text' ||
     meta.category === 'csv' ||
     meta.category === 'image' ||

@@ -412,6 +412,7 @@ export interface MessageReplyRef {
   senderName: string;
   content: string;
   mediaType?: ChatMediaType;
+  mediaName?: string;
 }
 
 export interface ChatFileVersion {
@@ -496,6 +497,15 @@ export interface ParticipantSummary {
   roleLabel?: string;
 }
 
+export interface UserConversationPref {
+  hidden?: boolean;
+  muted?: boolean;
+  clearedAtMs?: number;
+  deletedAtMs?: number;
+  markedReadAtMs?: number;
+  updatedAtMs?: number;
+}
+
 export interface ChatConversation {
   id: string;
   participantIds?: string[];
@@ -532,6 +542,10 @@ export interface ChatConversation {
   disappearingUpdatedAtMs?: number;
   disappearingUpdatedBy?: string;
   lockedByUsers?: Record<string, boolean>;
+  isHidden?: boolean;
+  isMuted?: boolean;
+  clearedAtMs?: number;
+  isDeletedForMe?: boolean;
   bubbleStyle?: 'gradient' | 'emerald' | 'indigo' | 'amber' | 'glass';
   messages: ChatMessage[];
 }

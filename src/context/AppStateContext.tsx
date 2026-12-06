@@ -26,10 +26,13 @@ import {
   setConversationLockedForUser,
   markConversationMessagesDelivered,
   markConversationMessagesRead,
+  clearConversationUnreadCount,
   toggleMessageReaction,
   setConversationE2EEState,
   setConversationWallpaper,
   setConversationBubbleStyle,
+  subscribeUserConversationPrefs,
+  updateUserConversationPref,
   type SendMessagePayload,
 } from '@/src/lib/firebase/chatService';
 import {
@@ -112,6 +115,7 @@ import type {
   PresencePrivacy,
   RouteId,
   ToastItem,
+  UserConversationPref,
   UserProfile,
   UserVerificationSummary,
 } from '@/src/types/tami';
@@ -265,6 +269,11 @@ interface AppStateContextValue {
   lockConversationForMe: (conversationId: string) => Promise<void>;
   removeConversationLockForMe: (conversationId: string) => Promise<void>;
   setDisappearingTimer: (conversationId: string, seconds: number) => Promise<void>;
+  toggleHideConversation: (conversationId: string, hidden?: boolean) => Promise<void>;
+  deleteConversationForMe: (conversationId: string) => Promise<void>;
+  removeFriendFromConversation: (targetUid: string, targetName?: string) => Promise<void>;
+  markConversationAsRead: (conversationId: string) => Promise<void>;
+  toggleMuteConversation: (conversationId: string, muted?: boolean) => Promise<void>;
   notifications: NotificationItem[];
   unreadNotificationsCount: number;
   unreadChatsCount: number;
@@ -332,6 +341,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
   const [blockedByUserIds, setBlockedByUserIds] = useState<string[]>([]);
   const [contactAliases, setContactAliases] = useState<Record<string, ContactAlias>>({});
+  const [conversationPrefs, setConversationPrefs] = useState<Record<string, UserConversationPref>>({});
+  const conversationPrefsRef = useRef<Record<string, UserConversationPref>>({});
+  conversationPrefsRef.current = conversationPrefs;
   const [isChatThreadOpen, setIsChatThreadOpen] = useState(false);
 
   useEffect(() => {
@@ -415,6 +427,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setChatSecurityConfig(null);
         setUnlockedLockedChatIds([]);
         setActiveMessagesMap({});
+        setConversationPrefs({});
         setIsAuthLoading(false);
       }
     });
@@ -479,6 +492,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const unsubBlocked = subscribeMyBlockedIds(currentUser.id, setBlockedUserIds);
     const unsubBlockedBy = subscribeBlockedByOthersIds(currentUser.id, setBlockedByUserIds);
     const unsubAliases = subscribeContactAliases(currentUser.id, setContactAliases);
+    const unsubConvPrefs = subscribeUserConversationPrefs(currentUser.id, setConversationPrefs);
     const unsubCommunities = subscribeCommunities(currentUser.id, (list) => {
       if (list.length > 0) {
         setCommunities(list);
@@ -510,6 +524,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       unsubBlocked();
       unsubBlockedBy();
       unsubAliases();
+      unsubConvPrefs();
       unsubCommunities();
       unsubVerified();
     };
@@ -601,6 +616,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     const showBackgroundCallNotification = async (call: CallSession) => {
       if (notifiedCallIdsRef.current.has(call.id)) return;
+      const dmId =
+        call.callerId && currentUser.id
+          ? `dm_${[currentUser.id, call.callerId].sort().join('_')}`
+          : '';
+      const isMutedCall = Boolean(
+        (call.conversationId && conversationPrefsRef.current[call.conversationId]?.muted) ||
+          (dmId && conversationPrefsRef.current[dmId]?.muted)
+      );
+      if (isMutedCall) return;
       if (typeof window === 'undefined' || !('Notification' in window)) return;
       if (Notification.permission !== 'granted') return;
       if (document.visibilityState === 'visible') return;
@@ -864,27 +888,76 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVisChange);
   }, [route, isAuthenticated, activeConversationId, currentUser.id, conversations, unlockedLockedChatIds]);
 
-  // Merge subcollection messages, strip expired disappearing items, and mask locked conversations
+  // Merge subcollection messages, apply per-user visibility/cutoff/mute preferences, strip expired items, and mask locked conversations
   const hydratedConversations = useMemo(() => {
-    return conversations.map((conv) => {
-      const blocked = Boolean(conv.lockedByUsers?.[currentUser.id]) && !unlockedLockedChatIds.includes(conv.id);
-      if (blocked) {
+    return conversations
+      .map((conv): ChatConversation | null => {
+        const pref = conversationPrefs[conv.id];
+        const deletedAtMs = pref?.deletedAtMs || 0;
+        const clearedAtMs = pref?.clearedAtMs || 0;
+        const isDeletedForMe = Boolean(deletedAtMs > 0 && (conv.updatedAtMs || 0) <= deletedAtMs);
+        if (isDeletedForMe) {
+          return null;
+        }
+        const isHidden = Boolean(pref?.hidden);
+        const isMuted = Boolean(pref?.muted);
+        const markedReadAtMs = pref?.markedReadAtMs || 0;
+        const effectiveUnreadCount =
+          markedReadAtMs > 0 && (conv.updatedAtMs || 0) <= markedReadAtMs ? 0 : conv.unreadCount;
+
+        const blocked =
+          Boolean(conv.lockedByUsers?.[currentUser.id]) && !unlockedLockedChatIds.includes(conv.id);
+        if (blocked) {
+          return {
+            ...conv,
+            unreadCount: effectiveUnreadCount,
+            isHidden,
+            isMuted,
+            clearedAtMs,
+            lastMessage: 'Đoạn chat đã khóa · Xác thực để xem',
+            messages: [],
+          };
+        }
+
+        const rawMessages = activeMessagesMap[conv.id] ?? conv.messages;
+        const activeOnly = rawMessages.filter((m) => {
+          if (clearedAtMs > 0 && (m.createdAtMs || 0) <= clearedAtMs) return false;
+          if (
+            m.isDisappearing === true &&
+            typeof m.expiresAtMs === 'number' &&
+            m.expiresAtMs <= expiryTickMs
+          ) {
+            return false;
+          }
+          return true;
+        });
         return {
           ...conv,
-          lastMessage: 'Đoạn chat đã khóa · Xác thực để xem',
-          messages: [],
+          unreadCount: effectiveUnreadCount,
+          isHidden,
+          isMuted,
+          clearedAtMs,
+          messages: activeOnly,
         };
-      }
-      const rawMessages = activeMessagesMap[conv.id] ?? conv.messages;
-      const activeOnly = rawMessages.filter(
-        (m) => !(m.isDisappearing === true && typeof m.expiresAtMs === 'number' && m.expiresAtMs <= expiryTickMs)
-      );
-      return {
-        ...conv,
-        messages: activeOnly,
-      };
-    });
-  }, [conversations, activeMessagesMap, currentUser.id, unlockedLockedChatIds, expiryTickMs]);
+      })
+      .filter((c): c is ChatConversation => Boolean(c));
+  }, [
+    conversations,
+    activeMessagesMap,
+    conversationPrefs,
+    currentUser.id,
+    unlockedLockedChatIds,
+    expiryTickMs,
+  ]);
+
+  useEffect(() => {
+    if (!activeConversationId) return;
+    const stillVisible = hydratedConversations.some((c) => c.id === activeConversationId);
+    if (!stillVisible) {
+      const nextVisible = hydratedConversations.find((c) => !c.isHidden) ?? hydratedConversations[0];
+      setActiveConversationId(nextVisible?.id || '');
+    }
+  }, [activeConversationId, hydratedConversations]);
 
   const pushToast = (message: string, tone: ToastItem['tone'] = 'info') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1172,6 +1245,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setBlockedUserIds([]);
     setBlockedByUserIds([]);
     setContactAliases({});
+    setConversationPrefs({});
     pushToast(dict.auth.logoutToast, 'info');
     navigate('chat');
   };
@@ -1625,6 +1699,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setConversations((prev) =>
       prev.some((c) => c.id === convId) ? prev : [optimisticConv, ...prev]
     );
+    setConversationPrefs((prev) => {
+      const existing = prev[convId];
+      if (!existing?.deletedAtMs && !existing?.hidden) return prev;
+      return {
+        ...prev,
+        [convId]: {
+          ...existing,
+          deletedAtMs: 0,
+          hidden: false,
+        },
+      };
+    });
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      const existing = conversationPrefsRef.current[convId];
+      if (existing?.deletedAtMs || existing?.hidden) {
+        void updateUserConversationPref(currentUser.id, convId, {
+          deletedAtMs: 0,
+          hidden: false,
+        });
+      }
+    }
     setActiveConversationId(convId);
     navigate('chat');
     return convId;
@@ -2008,6 +2103,169 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const toggleHideConversation = async (conversationId: string, hidden?: boolean) => {
+    if (!conversationId) return;
+    const currentHidden = Boolean(conversationPrefsRef.current[conversationId]?.hidden);
+    const nextHidden = typeof hidden === 'boolean' ? hidden : !currentHidden;
+    setConversationPrefs((prev) => ({
+      ...prev,
+      [conversationId]: {
+        ...(prev[conversationId] || {}),
+        hidden: nextHidden,
+        updatedAtMs: Date.now(),
+      },
+    }));
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      try {
+        await updateUserConversationPref(currentUser.id, conversationId, { hidden: nextHidden });
+      } catch {
+        pushToast('Không thể đồng bộ trạng thái ẩn cuộc trò chuyện.', 'error');
+        return;
+      }
+    }
+    pushToast(
+      nextHidden
+        ? 'Đã ẩn cuộc trò chuyện. Toàn bộ tin nhắn vẫn được giữ nguyên.'
+        : 'Đã hiện lại cuộc trò chuyện trong danh sách chính.',
+      'info'
+    );
+  };
+
+  const deleteConversationForMe = async (conversationId: string) => {
+    if (!conversationId) return;
+    const nowMs = Date.now();
+    setConversationPrefs((prev) => ({
+      ...prev,
+      [conversationId]: {
+        ...(prev[conversationId] || {}),
+        hidden: false,
+        deletedAtMs: nowMs,
+        clearedAtMs: nowMs,
+        markedReadAtMs: nowMs,
+        updatedAtMs: nowMs,
+      },
+    }));
+    setActiveMessagesMap((prev) => {
+      if (!(conversationId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[conversationId];
+      return copy;
+    });
+    if (activeConversationId === conversationId) {
+      const nextVisible = hydratedConversations.find(
+        (c) => c.id !== conversationId && !c.isHidden
+      );
+      setActiveConversationId(nextVisible?.id || '');
+      setIsChatThreadOpen(false);
+    }
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      try {
+        await Promise.all([
+          updateUserConversationPref(currentUser.id, conversationId, {
+            hidden: false,
+            deletedAtMs: nowMs,
+            clearedAtMs: nowMs,
+            markedReadAtMs: nowMs,
+          }),
+          !conversationId.startsWith('conv-')
+            ? clearConversationUnreadCount(conversationId, currentUser.id)
+            : Promise.resolve(),
+        ]);
+      } catch {
+        pushToast('Không thể đồng bộ thao tác xóa cuộc trò chuyện.', 'error');
+        return;
+      }
+    }
+    pushToast(
+      'Đã xóa cuộc trò chuyện phía bạn. Tin nhắn phía người kia vẫn được giữ nguyên.',
+      'success'
+    );
+  };
+
+  const removeFriendFromConversation = async (targetUid: string, targetName?: string) => {
+    if (!targetUid || targetUid === currentUser.id) return;
+    const wasFollowing = followingIds.includes(targetUid);
+    if (isAuthenticated && auth.currentUser && !targetUid.startsWith('user-')) {
+      try {
+        if (wasFollowing) {
+          await unfollowUser(currentUser.id, targetUid);
+        }
+      } catch {
+        pushToast('Không thể cập nhật trạng thái bạn bè/theo dõi.', 'error');
+        return;
+      }
+    }
+    setFollowingIds((prev) => prev.filter((id) => id !== targetUid));
+    pushToast(
+      targetName
+        ? `Đã xóa ${targetName} khỏi danh sách bạn bè.`
+        : 'Đã xóa khỏi danh sách bạn bè.',
+      'info'
+    );
+  };
+
+  const markConversationAsRead = async (conversationId: string) => {
+    if (!conversationId) return;
+    const nowMs = Date.now();
+    setConversationPrefs((prev) => ({
+      ...prev,
+      [conversationId]: {
+        ...(prev[conversationId] || {}),
+        markedReadAtMs: nowMs,
+        updatedAtMs: nowMs,
+      },
+    }));
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
+    );
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      const target = conversations.find((c) => c.id === conversationId);
+      try {
+        await Promise.all([
+          updateUserConversationPref(currentUser.id, conversationId, {
+            markedReadAtMs: nowMs,
+          }),
+          !conversationId.startsWith('conv-')
+            ? isConversationAccessBlocked(target)
+              ? clearConversationUnreadCount(conversationId, currentUser.id)
+              : markConversationMessagesRead(conversationId, currentUser.id, { force: true })
+            : Promise.resolve(),
+        ]);
+      } catch {
+        // Non-fatal
+      }
+    }
+    pushToast('Đã đánh dấu cuộc trò chuyện là đã đọc.', 'success');
+  };
+
+  const toggleMuteConversation = async (conversationId: string, muted?: boolean) => {
+    if (!conversationId) return;
+    const currentMuted = Boolean(conversationPrefsRef.current[conversationId]?.muted);
+    const nextMuted = typeof muted === 'boolean' ? muted : !currentMuted;
+    setConversationPrefs((prev) => ({
+      ...prev,
+      [conversationId]: {
+        ...(prev[conversationId] || {}),
+        muted: nextMuted,
+        updatedAtMs: Date.now(),
+      },
+    }));
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      try {
+        await updateUserConversationPref(currentUser.id, conversationId, { muted: nextMuted });
+      } catch {
+        pushToast('Không thể cập nhật trạng thái thông báo.', 'error');
+        return;
+      }
+    }
+    pushToast(
+      nextMuted
+        ? 'Đã tắt thông báo cho cuộc trò chuyện này.'
+        : 'Đã bật lại thông báo cho cuộc trò chuyện này.',
+      'info'
+    );
+  };
+
   const toggleReaction = async (conversationId: string, messageId: string, emoji: string) => {
     if (!isAuthenticated || conversationId.startsWith('conv-')) return;
     await toggleMessageReaction(conversationId, messageId, currentUser.id, emoji);
@@ -2097,7 +2355,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const unreadChatsCount = useMemo(
-    () => hydratedConversations.reduce((sum, item) => sum + item.unreadCount, 0),
+    () =>
+      hydratedConversations
+        .filter((item) => !item.isHidden && !item.isMuted)
+        .reduce((sum, item) => sum + item.unreadCount, 0),
     [hydratedConversations]
   );
 
@@ -2183,6 +2444,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         lockConversationForMe,
         removeConversationLockForMe,
         setDisappearingTimer,
+        toggleHideConversation,
+        deleteConversationForMe,
+        removeFriendFromConversation,
+        markConversationAsRead,
+        toggleMuteConversation,
         notifications,
         unreadNotificationsCount,
         unreadChatsCount,
