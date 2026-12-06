@@ -287,10 +287,7 @@ export function VerifiedGradientBadge({
             fill={`url(#${gradId})`}
           />
         ) : (
-          <path
-            d="M12 2L14.4 3.9L17.4 3.5L18.6 6.3L21.3 7.7L20.7 10.7L22.2 13.3L20.1 15.5L20.3 18.5L17.4 19.5L15.7 22L12.8 21.1L10.2 22.4L8.2 20.1L5.2 20.2L4.5 17.3L2.1 15.6L3.1 12.7L2 9.9L4.3 8L4.4 5L7.4 4.5L9.4 2.2L12 3.3V2Z"
-            fill={`url(#${gradId})`}
-          />
+          <circle cx="12" cy="12" r="10" fill={`url(#${gradId})`} />
         )}
         <path
           d="M8.6 12.3L10.9 14.6L15.7 9.6"

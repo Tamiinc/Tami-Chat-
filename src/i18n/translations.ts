@@ -399,6 +399,8 @@ const viDict = {
     openWelcomeBtn: 'Màn hình chào mừng Tami PC',
     desktopAppBadge: 'Tami PC Desktop',
     backToWelcome: 'Đóng cuộc trò chuyện (Về màn hình Tami PC)',
+    myDocumentTitle: 'My Document',
+    myDocumentSubtitle: 'Kho lưu trữ và đồng bộ tệp tin cá nhân giữa các thiết bị của bạn.',
   },
 };
 
@@ -780,6 +782,8 @@ const enDict: TranslationDict = {
     openWelcomeBtn: 'Tami PC Welcome Screen',
     desktopAppBadge: 'Tami PC Desktop',
     backToWelcome: 'Close conversation (Back to Tami PC Welcome)',
+    myDocumentTitle: 'My Document',
+    myDocumentSubtitle: 'Personal cloud repository for syncing files between your devices.',
   },
 };
 

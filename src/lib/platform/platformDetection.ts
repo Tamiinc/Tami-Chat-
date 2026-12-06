@@ -20,17 +20,18 @@ export function detectPlatform(): PlatformInfo {
   }
 
   const ua = navigator.userAgent || '';
-  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const isTouchDevice =
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua) ||
+    (navigator.maxTouchPoints && navigator.maxTouchPoints > 1 && !/Macintosh|Windows/i.test(ua));
   const isWindows = /Windows NT|Win32|Win64/i.test(ua);
-  const isMac = /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad/i.test(ua);
+  const isMac = /Macintosh|Mac OS X/i.test(ua);
   const isLinuxDesktop = /Linux/i.test(ua) && !/Android/i.test(ua);
 
-  // Mobile Web restriction: screen width < 1024 or mobile user agent
   const isLargeScreen = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
-  const isMobileDevice = isMobileUA || (!isLargeScreen && !isWindows);
+  const isMobileDevice = isTouchDevice || !isLargeScreen;
 
-  // Desktop & Laptop: Windows Desktop, Windows Laptop, Mac/Linux desktop with desktop screen
-  const isDesktop = !isMobileDevice && (isWindows || isMac || isLinuxDesktop || isLargeScreen);
+  // Desktop & Laptop: strictly true PC / Laptop / Mac / Linux desktop without touch phone UA
+  const isDesktop = !isMobileDevice && (isWindows || isMac || isLinuxDesktop || (isLargeScreen && !isTouchDevice));
 
   const platformLabel = isWindows
     ? 'Tami PC (Windows)'

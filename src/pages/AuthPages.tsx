@@ -27,7 +27,7 @@ import {
   normalizeUsername,
 } from '@/src/lib/firebase/authService';
 
-type AuthPanelMode = 'login' | 'register' | 'forgot' | 'change';
+type AuthPanelMode = 'login' | 'register' | 'forgot' | 'change' | 'activation';
 type LoginMethod = 'account' | 'qr';
 
 const QR_LIFETIME_SEC = 300;
@@ -105,6 +105,86 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
   );
   const [qrRemainingSec, setQrRemainingSec] = useState(QR_LIFETIME_SEC);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Activation state & on-screen QR generator
+  const [activationCodeInput, setActivationCodeInput] = useState('');
+  const [activationTypeInput, setActivationTypeInput] = useState<'personal' | 'enterprise'>('personal');
+  const [generatedActivationCode, setGeneratedActivationCode] = useState('');
+  const [generatedQrPayload, setGeneratedQrPayload] = useState('');
+  const activationCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'activation' || !generatedQrPayload || !activationCanvasRef.current) return;
+    void QRCode.toCanvas(activationCanvasRef.current, generatedQrPayload, {
+      width: 172,
+      margin: 1,
+      color: { dark: '#09090b', light: '#ffffff' },
+      errorCorrectionLevel: 'H',
+    }).catch(() => {});
+  }, [mode, generatedQrPayload]);
+
+  const handleGenerateActivationCode = async () => {
+    setIsLoading(true);
+    setLoadingLabel('Đang tạo mã kích hoạt & QR trên hệ thống...');
+    setError('');
+    setStatusMessage('');
+    try {
+      const res = await fetch('/api/verification/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verification_type: activationTypeInput,
+          expires_in_minutes: 60,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.ok !== true) {
+        throw new Error(data?.error || 'Không thể tạo mã kích hoạt.');
+      }
+      setGeneratedActivationCode(data.activation_code);
+      setActivationCodeInput(data.activation_code);
+      setGeneratedQrPayload(data.qr_payload || JSON.stringify(data));
+      setStatusMessage('Đã tạo mã kích hoạt và mã QR thành công trên hệ thống.');
+    } catch (err: any) {
+      setError(err?.message || 'Lỗi tạo mã kích hoạt.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifyActivation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activationCodeInput.trim()) {
+      setError('Vui lòng nhập mã kích hoạt.');
+      return;
+    }
+    setIsLoading(true);
+    setLoadingLabel('Đang xác thực mã kích hoạt trực tiếp...');
+    setError('');
+    setStatusMessage('');
+    try {
+      const res = await fetch('/api/verification/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          activation_code: activationCodeInput.trim().toUpperCase(),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.ok !== true) {
+        throw new Error(data?.error || 'Xác thực mã kích hoạt thất bại.');
+      }
+      setStatusMessage('Xác thực mã kích hoạt thành công! Đang chuyển hướng...');
+      pushToast('Kích hoạt tài khoản thành công.', 'success');
+      window.setTimeout(() => {
+        navigate('chat');
+      }, 1200);
+    } catch (err: any) {
+      setError(err?.message || 'Xác thực mã kích hoạt thất bại.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   // Mouse-tracking glow orbs
   const orb1Ref = useRef<HTMLDivElement | null>(null);
@@ -737,6 +817,19 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
                   {dict.auth.switchToRegister}
                 </button>
               </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('activation');
+                    setError('');
+                    setStatusMessage('');
+                  }}
+                  className="text-amber-400 font-extrabold hover:underline"
+                >
+                  Kích hoạt tài khoản bằng mã QR / Mã kích hoạt
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => navigate('chat')}
@@ -1038,6 +1131,118 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
                 Cập Nhật Mật Khẩu Mới
               </button>
             </form>
+
+            <div className="pt-3 border-t border-[var(--tami-divider)] text-center text-xs text-[var(--tami-text-secondary)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                  setStatusMessage('');
+                }}
+                className="text-amber-400 font-extrabold underline"
+              >
+                Trở về đăng nhập
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ACTIVATION & QR GENERATOR VIEW */}
+        {mode === 'activation' && (
+          <div className="space-y-4">
+            <div className="text-center">
+              <h2 className="text-xl font-black text-[var(--tami-text-primary)]">
+                Trình Kích Hoạt & Tạo Mã QR
+              </h2>
+              <p className="text-xs text-[var(--tami-text-secondary)] mt-1">
+                Đăng ký kích hoạt tài khoản trực tiếp & tạo mã QR TimeSO™ trên hệ thống
+              </p>
+            </div>
+
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5">
+                  Loại tài khoản kích hoạt
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActivationTypeInput('personal')}
+                    className={`py-2 px-3 rounded-2xl text-xs font-bold border transition ${
+                      activationTypeInput === 'personal'
+                        ? 'bg-gradient-to-r from-[#dc2626] to-[#f59e0b] text-white border-amber-400 shadow-md'
+                        : 'bg-black/35 text-[var(--tami-text-secondary)] border-white/10'
+                    }`}
+                  >
+                    Cá Nhân (Personal)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivationTypeInput('enterprise')}
+                    className={`py-2 px-3 rounded-2xl text-xs font-bold border transition ${
+                      activationTypeInput === 'enterprise'
+                        ? 'bg-gradient-to-r from-[#dc2626] to-[#f59e0b] text-white border-amber-400 shadow-md'
+                        : 'bg-black/35 text-[var(--tami-text-secondary)] border-white/10'
+                    }`}
+                  >
+                    Doanh Nghiệp (Enterprise)
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={handleGenerateActivationCode}
+                  className="flex-1 py-2.5 rounded-full bg-black/45 border border-amber-500/40 hover:bg-black/60 text-amber-400 font-extrabold text-xs transition shadow-md"
+                >
+                  Tạo Mã & QR Mới
+                </button>
+              </div>
+
+              {generatedQrPayload && (
+                <div className="flex flex-col items-center justify-center p-4 rounded-3xl bg-black/30 border border-amber-500/30 gap-3">
+                  <div className="p-3 rounded-2xl bg-white border border-amber-500/50 shadow-lg">
+                    <canvas ref={activationCanvasRef} className="block rounded-lg" />
+                  </div>
+                  <div className="text-center">
+                    <span className="text-[10px] text-[var(--tami-text-muted)] block">Mã kích hoạt hệ thống:</span>
+                    <code className="text-sm font-black font-mono text-amber-400 tracking-wider">
+                      {generatedActivationCode}
+                    </code>
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handleVerifyActivation} className="space-y-3">
+                <div>
+                  <label htmlFor="tamiActivationCode" className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-400 mb-1.5">
+                    Nhập mã kích hoạt xác thực
+                  </label>
+                  <input
+                    id="tamiActivationCode"
+                    type="text"
+                    value={activationCodeInput}
+                    onChange={(e) => setActivationCodeInput(e.target.value.toUpperCase())}
+                    placeholder="VD: TAMI-xxxx-xxxx"
+                    className="w-full px-4 py-2.5 rounded-full bg-black/35 dark:bg-black/45 border border-[var(--tami-glass-border)] text-sm font-mono text-amber-400 font-bold placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:border-amber-400 transition"
+                  />
+                </div>
+
+                {error && <AuthAlert tone="error" text={error} />}
+                {statusMessage && <AuthAlert tone="success" text={statusMessage} />}
+
+                <button
+                  type="submit"
+                  disabled={isLoading || !activationCodeInput.trim()}
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-[#dc2626] via-[#ea580c] to-[#f59e0b] hover:brightness-110 text-white font-black text-sm shadow-xl shadow-red-600/25 transition disabled:opacity-50"
+                >
+                  Xác Thực & Kích Hoạt Ngay
+                </button>
+              </form>
+            </div>
 
             <div className="pt-3 border-t border-[var(--tami-divider)] text-center text-xs text-[var(--tami-text-secondary)]">
               <button
